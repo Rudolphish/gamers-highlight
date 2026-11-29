@@ -143,13 +143,16 @@ export async function GET(req: Request) {
       const dropped = previousLow !== null && summary.lowPrice < previousLow;
 
       if (dropped) {
-        // 名前の列挙にとどめる（@メンションだと通知がうるさくなりうる）
+        // 名前の列挙にとどめる（@メンションだと通知がうるさくなりうる）。
+        // リンクは Steam のストアページと ITAD の2つ（2026-11-29 ユーザー判断）。Discord は URL ごとにプレビューの枠を出すので、
+        // **枠は Steam だけ**にして（ゲームの画像で何のゲームか分かる）、ITAD は `<…>` で囲んで枠を出さない
         const message = [
           `📉 **${w.title}** が最安値を更新しました！`,
           `¥${summary.lowPrice.toLocaleString("ja-JP")}（${summary.lowShopName}）`,
           ...(w.proposerNames.size > 0 ? [`📝 ${[...w.proposerNames].join("、")}のウィッシュリスト`] : []),
           ...(w.interestedNames.size > 0 ? [`👀 ねらってる: ${[...w.interestedNames].join("、")}`] : []),
-          summary.pageUrl,
+          `🛒 Steam: https://store.steampowered.com/app/${w.steamAppId}/`,
+          `💰 ITAD: <${summary.pageUrl}>`,
         ].join("\n");
         // **送れなかったら記録を進めない**（上のコメント）。次の日にもう一度送る
         if (!(await postDiscordMessage(w.channelId, message))) return "failed";

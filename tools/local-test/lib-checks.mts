@@ -612,12 +612,15 @@ const check = (id: string, item: string, ok: boolean, detail: unknown = "") =>
     const againRun = await run();
     check(
       "F305",
-      "最安値の通知はウィッシュリスト（採用前の提案）も見張り、同じゲームは1通にまとめて誰のウィッシュリストかを添える。送れなかったら記録を進めず次で送り直し、採用済みは見張らない",
+      "最安値の通知はウィッシュリスト（採用前の提案）も見張り、同じゲームは1通にまとめて誰のウィッシュリストかを添える。Steam のストアページ（枠あり）と ITAD（枠なし）のリンクを付ける。送れなかったら記録を進めず次で送り直し、採用済みは見張らない",
       failedRun.failed === 1 && failedRun.notified === 0 &&
         afterFail.game === 6000 && afterFail.both === 5000 && afterFail.both2 === 5500 && afterFail.fresh === 3200 &&
         okRun.notified === 1 && sent.length === 1 &&
         sent[0].includes("**両方に入っているゲーム**") && sent[0].includes("¥3,200") &&
         sent[0].includes(`📝 ${owner!.name ?? "メンバー"}、メンバーのウィッシュリスト`) && !sent[0].includes("@example.com") &&
+        // Steam のストアページはプレビューの枠を出し（裸の URL）、ITAD は <> で囲んで枠を出さない（2026-11-29 ユーザー判断）
+        sent[0].split("\n").includes(`🛒 Steam: https://store.steampowered.com/app/${APP_BOTH}/`) &&
+        sent[0].split("\n").includes(`💰 ITAD: <https://isthereanydeal.com/game/slug-${APP_BOTH}/info/>`) &&
         afterOk.game === 3200 && afterOk.both === 3200 && afterOk.both2 === 3200 && afterOk.accepted === 9000 &&
         againRun.notified === 0 && posts.length === 1,
       { failedRun, afterFail, okRun, afterOk, sent, againRun }
