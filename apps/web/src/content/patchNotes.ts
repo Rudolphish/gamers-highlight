@@ -24,6 +24,15 @@ export type PatchNote = {
 
 export const PATCH_NOTES: PatchNote[] = [
   {
+    version: "2.9.0",
+    date: "2026-11-29",
+    added: [],
+    changed: [
+      "最安値を更新したときの Discord の通知に、Steam のストアページへのリンクを付けました。ゲームの画像が出るので、何のゲームか分かりやすくなります。IsThereAnyDeal のリンクも今までどおり付きます。",
+    ],
+    fixed: [],
+  },
+  {
     version: "2.8.1",
     date: "2026-11-26",
     added: [],
