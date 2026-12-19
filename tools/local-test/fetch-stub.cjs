@@ -197,10 +197,10 @@ function youtube() {
 }
 
 function hltb(url, init) {
-  if (url.includes("/api/bleed/init")) {
-    return json({ token: "stub-token", hpKey: "stubHpKey", hpVal: "stub-hp-val" });
+  if (url.includes("/api/search/site/init")) {
+    return json({ token: "stub-token" });
   }
-  if (url.includes("/api/bleed")) {
+  if (url.includes("/api/search/site")) {
     // 実物と同じく検索語に対して返す。ここを固定名にすると類似度judgeで弾かれる
     let searched = "Elden Ring";
     try {
