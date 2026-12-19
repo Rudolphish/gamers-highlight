@@ -5825,6 +5825,124 @@ JSON.stringify({ failed: failed.json, retry: retry.json, retried })
   );
 }
 
+// ── グループ画面の「メモ」（付箋。lib/groupNotes.ts。2026-12-19） ──
+// 宛先は本文の <@ユーザーID>。宛先はそのグループのメンバーだけ、付箋は URL のグループのものだけ触れる。
+// 書き換え・剥がすはメンバー全員、「確認した」は宛先の本人だけ。**後片付けも同じ API で剥がす**（docs/lessons.md）
+try {
+  const admin = await db.user.findUnique({ where: { email: "admin@example.com" } });
+  const member = await db.user.findUnique({ where: { email: "member@example.com" } });
+  const outsider = await db.user.findUnique({ where: { email: "outsider@example.com" } });
+  const otherGroup = await db.group.findFirst({ where: { name: "部外者のグループ" } });
+  const base = `/api/groups/${group.id}/notes`;
+  const pageHtml = async (cookie) => (await api(`/groups/${group.id}`, { cookie })).text;
+  // 前の回（同じ DB に2回流したとき）の付箋が残っていても数がずれないように、先に API で剥がす
+  for (const n of await db.groupNote.findMany({ where: { groupId: group.id }, select: { id: true } })) {
+    await api(`${base}/${n.id}`, { method: "DELETE", cookie: adminCookie });
+  }
+
+  const body1 = `<@${admin.id}> 次に買う候補はテスト用ゲームF370。\n土曜21時から`;
+  const created = await api(base, { method: "POST", cookie: memberCookie, body: { body: body1 } });
+  const noteId = created.json?.note?.id;
+  const row = noteId ? await db.groupNote.findUnique({ where: { id: noteId }, include: { mentions: true } }) : null;
+  check(
+    "F370 メンバーが付箋を貼れて、本文の <@ID> の人が宛先（未確認）として記録される",
+    created.status === 201 && row?.body === body1 && row?.authorId === member.id &&
+      row?.mentions.length === 1 && row.mentions[0].userId === admin.id && row.mentions[0].confirmedAt === null,
+    `status=${created.status} ${created.text.slice(0, 120)} mentions=${JSON.stringify(row?.mentions)}`
+  );
+
+  const [adminHtml, memberHtml] = await Promise.all([pageHtml(adminCookie), pageHtml(memberCookie)]);
+  check(
+    "F371 グループ画面の「メモ」に本文と「@名前」が出て、宛先の人にだけ「あなた宛てのメモ」と件数が出る",
+    adminHtml.includes("テスト用ゲームF370") && adminHtml.includes("@管理者ユーザー") && adminHtml.includes("あなた宛てのメモ") &&
+      adminHtml.includes("あなた宛て 1") && memberHtml.includes("テスト用ゲームF370") && !memberHtml.includes("あなた宛てのメモ"),
+    `admin: 本文=${adminHtml.includes("テスト用ゲームF370")} @=${adminHtml.includes("@管理者ユーザー")} 宛て=${adminHtml.includes("あなた宛てのメモ")} member: 本文=${memberHtml.includes("テスト用ゲームF370")} 宛て=${memberHtml.includes("あなた宛てのメモ")}`
+  );
+
+  const outsiderNote = await api(`/api/groups/${otherGroup.id}/notes`, { method: "POST", cookie: outsiderCookie, body: { body: "部外者の付箋F372" } });
+  const outsiderNoteId = outsiderNote.json?.note?.id;
+  const [mentionOutsider, outsiderPost, outsiderPatch, outsiderDelete, crossPatch, crossDelete, crossConfirm, anon] = await Promise.all([
+    api(base, { method: "POST", cookie: memberCookie, body: { body: `<@${outsider.id}> 部外者を宛先に` } }),
+    api(base, { method: "POST", cookie: outsiderCookie, body: { body: "部外者が貼る" } }),
+    api(`${base}/${noteId}`, { method: "PATCH", cookie: outsiderCookie, body: { body: "書き換え" } }),
+    api(`${base}/${noteId}`, { method: "DELETE", cookie: outsiderCookie }),
+    api(`${base}/${outsiderNoteId}`, { method: "PATCH", cookie: adminCookie, body: { body: "よそのグループの付箋を書き換え" } }),
+    api(`${base}/${outsiderNoteId}`, { method: "DELETE", cookie: adminCookie }),
+    api(`${base}/${outsiderNoteId}/confirm`, { method: "POST", cookie: adminCookie }),
+    api(base, { method: "POST", body: { body: "未ログイン" } }),
+  ]);
+  const outsiderStill = outsiderNoteId ? await db.groupNote.findUnique({ where: { id: outsiderNoteId } }) : null;
+  check(
+    "F372 宛先にメンバー以外は入れられず（400）、メンバー以外は貼る・書き換える・剥がすができず（403）、ほかのグループの付箋は自分のグループの URL からも触れない（404）",
+    outsiderNote.status === 201 && mentionOutsider.status === 400 && outsiderPost.status === 403 && outsiderPatch.status === 403 &&
+      outsiderDelete.status === 403 && crossPatch.status === 404 && crossDelete.status === 404 && crossConfirm.status === 404 &&
+      anon.status === 401 && outsiderStill?.body === "部外者の付箋F372",
+    `作成=${outsiderNote.status} 宛先=${mentionOutsider.status} 部外者: 貼る=${outsiderPost.status} 書換=${outsiderPatch.status} 剥がす=${outsiderDelete.status} 越境: 書換=${crossPatch.status} 剥がす=${crossDelete.status} 確認=${crossConfirm.status} 未ログイン=${anon.status} 残存=${outsiderStill?.body}`
+  );
+  if (outsiderNoteId) await api(`/api/groups/${otherGroup.id}/notes/${outsiderNoteId}`, { method: "DELETE", cookie: outsiderCookie });
+
+  const notMine = await api(`${base}/${noteId}/confirm`, { method: "POST", cookie: memberCookie });
+  const mine = await api(`${base}/${noteId}/confirm`, { method: "POST", cookie: adminCookie });
+  const afterConfirm = await db.groupNoteMention.findUnique({ where: { noteId_userId: { noteId, userId: admin.id } } });
+  const adminHtml2 = await pageHtml(adminCookie);
+  check(
+    "F373 「確認した」は宛先の本人だけが押せて（ほかは 404）、押すと枠が消え、ほかの人にも「〇〇 確認済み」と出る",
+    notMine.status === 404 && mine.status === 200 && afterConfirm?.confirmedAt !== null &&
+      !adminHtml2.includes("あなた宛てのメモ") && adminHtml2.includes("管理者ユーザー 確認済み"),
+    `本人以外=${notMine.status} 本人=${mine.status} confirmedAt=${afterConfirm?.confirmedAt} 枠=${adminHtml2.includes("あなた宛てのメモ")} 確認済み=${adminHtml2.includes("管理者ユーザー 確認済み")}`
+  );
+
+  const edited = await api(`${base}/${noteId}`, {
+    method: "PATCH",
+    cookie: adminCookie,
+    body: { body: `<@${admin.id}> <@${member.id}> 候補はテスト用ゲームF374に決定` },
+  });
+  const afterEdit = await db.groupNote.findUnique({ where: { id: noteId }, include: { mentions: true } });
+  const m = new Map(afterEdit?.mentions.map((x) => [x.userId, x.confirmedAt]) ?? []);
+  const removed = await api(`${base}/${noteId}`, { method: "PATCH", cookie: memberCookie, body: { body: `<@${member.id}> 宛先を1人に` } });
+  const afterRemove = await db.groupNoteMention.findMany({ where: { noteId } });
+  check(
+    "F374 書き換えはほかのメンバーもでき（編集済み）、残った宛先の「確認した」は消えず、新しい宛先は未確認から、外した宛先は消える",
+    edited.status === 200 && afterEdit?.editedById === admin.id && m.get(admin.id) instanceof Date && m.has(member.id) && m.get(member.id) === null &&
+      removed.status === 200 && afterRemove.length === 1 && afterRemove[0].userId === member.id && (await pageHtml(adminCookie)).includes("（編集済み）"),
+    `書換=${edited.status} editedBy=${afterEdit?.editedById === admin.id} 宛先=${JSON.stringify([...m])} 外す=${removed.status} 残り=${JSON.stringify(afterRemove.map((x) => x.userId))}`
+  );
+
+  // 上限は「画面に出る文字」で数える（<@ID> は「@管理者ユーザー」の8文字）
+  const prefix = `<@${admin.id}>`;
+  const fill = (n) => prefix + "あ".repeat(n - "@管理者ユーザー".length);
+  const [at200, at201, empty] = await Promise.all([
+    api(base, { method: "POST", cookie: memberCookie, body: { body: fill(200) } }),
+    api(base, { method: "POST", cookie: memberCookie, body: { body: fill(201) } }),
+    api(base, { method: "POST", cookie: memberCookie, body: { body: "   " } }),
+  ]);
+  check(
+    "F375 本文は宛先を「@名前」として数えて200字まで（201字・空は 400）",
+    at200.status === 201 && at201.status === 400 && empty.status === 400,
+    `200字=${at200.status} 201字=${at201.status} 空=${empty.status}`
+  );
+
+  const have = await db.groupNote.count({ where: { groupId: group.id } });
+  for (let i = have; i < 20; i++) await api(base, { method: "POST", cookie: memberCookie, body: { body: `上限の確認 ${i}` } });
+  const over = await api(base, { method: "POST", cookie: memberCookie, body: { body: "21枚目" } });
+  check("F376 1つのグループに貼れるのは20枚まで（21枚目は 409）", over.status === 409 && (await db.groupNote.count({ where: { groupId: group.id } })) === 20, `21枚目=${over.status}`);
+
+  const del = await api(`${base}/${noteId}`, { method: "DELETE", cookie: memberCookie });
+  const goneNote = await db.groupNote.findUnique({ where: { id: noteId } });
+  const goneMentions = await db.groupNoteMention.count({ where: { noteId } });
+  check(
+    "F377 剥がすはほかの人の付箋でもでき、宛先の記録も一緒に消える",
+    del.status === 200 && goneNote === null && goneMentions === 0,
+    `剥がす=${del.status} 付箋=${goneNote ? "残る" : "無し"} 宛先=${goneMentions}`
+  );
+
+  for (const n of await db.groupNote.findMany({ where: { groupId: group.id }, select: { id: true } })) {
+    await api(`${base}/${n.id}`, { method: "DELETE", cookie: memberCookie });
+  }
+} catch (e) {
+  check("F370x メモ（付箋）の確認が途中で例外になった（以降は未確認）", false, e?.stack ?? e);
+}
+
 const summary = writeResults("flows", "F: 主要導線", results);
 console.table(results.filter((r) => !r.ok));
 await db.$disconnect();
