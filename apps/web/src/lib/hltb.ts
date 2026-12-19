@@ -7,6 +7,10 @@
 //      {hpKey}: hpVal という動的な名前のフィールドを追加する必要がある（ここが今回の発見）
 // 保守しているメンテナ自身が「先方は時々このエンドポイントを変える」とコメントしており、
 // 今後また壊れる前提。失敗時は例外を投げずnullを返す。
+//
+// 2026-12-19: 先方が /api/bleed(/init) を /api/search/site(/init) へ移し、init の応答から hpKey/hpVal を外した。
+// 旧パスは404で、10月半ば以降に追加したゲームがほぼ全て空欄になっていた（null扱いでログにしか出ないため気づけなかった）。
+// 現行のパスはサイトのJSに "/api/search/site" の文字列で入っている。token はヘッダーに必須（無いと403）。
 
 const BASE_URL = "https://howlongtobeat.com";
 const USER_AGENT = "Mozilla/5.0 (X11; Linux x86_64; rv:138.0) Gecko/20100101 Firefox/138.0";
@@ -32,10 +36,11 @@ function warn(reason: HltbFailure, title: string, detail?: unknown) {
   console.warn(`[hltb] ${reason} title=${JSON.stringify(title)}`, detail ?? "");
 }
 
-type AuthInfo = { token: string; hpKey: string; hpVal: string };
+/** hpKey/hpVal は 2026-12 の変更で init から消えた。また戻ってきたときのために、あれば送る */
+type AuthInfo = { token: string; hpKey?: string; hpVal?: string };
 
 async function getAuth(title: string): Promise<AuthInfo | null> {
-  const res = await fetch(`${BASE_URL}/api/bleed/init?t=${Date.now()}`, {
+  const res = await fetch(`${BASE_URL}/api/search/site/init?t=${Date.now()}`, {
     headers: { "User-Agent": USER_AGENT, Accept: "*/*", Referer: `${BASE_URL}/` },
     signal: AbortSignal.timeout(TIMEOUT_MS),
   });
@@ -44,12 +49,16 @@ async function getAuth(title: string): Promise<AuthInfo | null> {
     return null;
   }
   const data = await res.json();
-  if (typeof data?.token !== "string" || typeof data?.hpKey !== "string" || typeof data?.hpVal !== "string") {
+  if (typeof data?.token !== "string") {
     // ここに来たら先方がinitの応答形式を変えた可能性が高い
     warn("init-bad-shape", title, Object.keys(data ?? {}));
     return null;
   }
-  return { token: data.token, hpKey: data.hpKey, hpVal: data.hpVal };
+  const hp =
+    typeof data.hpKey === "string" && typeof data.hpVal === "string"
+      ? { hpKey: data.hpKey as string, hpVal: data.hpVal as string }
+      : {};
+  return { token: data.token, ...hp };
 }
 
 type RawEntry = {
@@ -119,7 +128,7 @@ export async function getHowLongToBeat(rawTitle: string): Promise<HltbEstimate |
     const auth = await getAuth(title);
     if (!auth) return null;
 
-    const res = await fetch(`${BASE_URL}/api/bleed`, {
+    const res = await fetch(`${BASE_URL}/api/search/site`, {
       method: "POST",
       headers: {
         "User-Agent": USER_AGENT,
@@ -128,8 +137,7 @@ export async function getHowLongToBeat(rawTitle: string): Promise<HltbEstimate |
         Referer: `${BASE_URL}/`,
         Origin: BASE_URL,
         "x-auth-token": auth.token,
-        "x-hp-key": auth.hpKey,
-        "x-hp-val": auth.hpVal,
+        ...(auth.hpKey && auth.hpVal ? { "x-hp-key": auth.hpKey, "x-hp-val": auth.hpVal } : {}),
       },
       body: JSON.stringify({
         searchType: "games",
@@ -146,7 +154,7 @@ export async function getHowLongToBeat(rawTitle: string): Promise<HltbEstimate |
           },
         },
         useCache: true,
-        [auth.hpKey]: auth.hpVal,
+        ...(auth.hpKey && auth.hpVal ? { [auth.hpKey]: auth.hpVal } : {}),
       }),
       signal: AbortSignal.timeout(TIMEOUT_MS),
     });

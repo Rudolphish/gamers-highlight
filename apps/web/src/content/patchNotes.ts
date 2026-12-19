@@ -24,6 +24,15 @@ export type PatchNote = {
 
 export const PATCH_NOTES: PatchNote[] = [
   {
+    version: "2.9.1",
+    date: "2026-12-19",
+    added: [],
+    changed: [],
+    fixed: [
+      "10月半ばごろから、ゲームを追加してもクリア時間の目安（HowLongToBeat）が出なくなっていたのを直しました。先方の仕組みが変わっていたためです。空欄になっているゲームは、ゲームの画面で「情報を更新」を押すと表示されます。",
+    ],
+  },
+  {
     version: "2.9.0",
     date: "2026-11-29",
     added: [],
