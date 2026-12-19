@@ -30,6 +30,9 @@ const cases = [
   ["R08", "グループ取得（他人のグループ）", "GET", `/api/groups/${ids.groupId}`, null, { outsider: 403 }],
   ["R09", "グループのゲーム一覧（他人のグループ）", "GET", `/api/groups/${ids.groupId}/games`, null, { outsider: 403 }],
   ["R10", "提案一覧（他人のグループ）", "GET", `/api/groups/${ids.groupId}/proposals`, null, { outsider: 403 }],
+  // グループの「メモ」（付箋）。書き換え・剥がす・確認の組み合わせは flows の F368〜F375 で見ている
+  ["R62", "メモを貼る（他人のグループ）", "POST", `/api/groups/${ids.groupId}/notes`, { body: "侵入" }, { anon: 401, outsider: 403 }],
+  ["R63", "メモの書き換え・剥がす（他人のグループ・無い付箋）", "DELETE", `/api/groups/${ids.groupId}/notes/no-such-note`, null, { anon: 401, outsider: 403, member: 404 }],
   ["R61", "ウィッシュリストの価格（他人のグループ）", "GET", `/api/groups/${ids.groupId}/proposals/prices`, null, { anon: 401, outsider: 403, member: 200 }],
   ["R11", "提案へのリアクション（他人のグループ）", "POST", `/api/groups/${ids.groupId}/proposals/${ids.proposalId}/reactions`, { type: "LIKE" }, { outsider: 403 }],
   ["R12", "ゲームに「ねらってる」（他人のグループ）", "POST", `/api/groups/${ids.groupId}/games/${ids.gameId}/interest`, {}, { outsider: 403 }],

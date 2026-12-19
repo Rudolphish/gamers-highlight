@@ -27,6 +27,8 @@ import { EmptyState } from "@/components/ui/EmptyState";
 import { agreeThreshold, requiredPurchasers } from "@/lib/proposalPromotion";
 import { listRecentPatchNotes, showUpdateBadge, updateFoundLabel } from "@/lib/gameUpdates";
 import { GameUpdateFeed } from "@/components/group/GameUpdateFeed";
+import { GroupNotes } from "@/components/group/GroupNotes";
+import { listGroupNotes } from "@/lib/groupNotes";
 
 // サーバーから取る上限。**ここを超えた分はグループ画面から辿れなくなる**ので、
 // 数十件規模なら全部載る値にしておく（ゲーム1本につきアルバム1つ作られるため、
@@ -119,7 +121,8 @@ export default async function GroupDetailPage(props: { params: Promise<{ groupId
   // 取れなくてもページは出す（帯と時間が出ないだけ）
   // 「最近の動き」（docs/play-log.md §11 の段階2）も同じく毎回読む。帯と並べて同時に引き、待ち時間を足さない
   // 「アプデ情報」（lib/gameUpdates.ts。毎朝ためるので、これも毎回読む）も一緒に引く
-  const [playTotals, recentDays, patchNotes] = await Promise.all([
+  // 「メモ」（付箋。lib/groupNotes.ts）も毎回読む（キャッシュに載せないので、貼ったらすぐ出る）
+  const [playTotals, recentDays, patchNotes, notes] = await Promise.all([
     getGroupPlayTotals(group.id).catch((e) => {
       console.error("[group] プレイ時間の取得に失敗", e);
       return null;
@@ -131,6 +134,11 @@ export default async function GroupDetailPage(props: { params: Promise<{ groupId
     listRecentPatchNotes(group.games).catch((e) => {
       console.error("[group] アプデ情報の取得に失敗", e);
       return [];
+    }),
+    // 取れなくてもページは出す（区画ごと出さない。null で「取れなかった」と「0枚」を分ける）
+    listGroupNotes(group.id, memberNames).catch((e) => {
+      console.error("[group] メモの取得に失敗", e);
+      return null;
     }),
   ]);
 
@@ -233,6 +241,15 @@ export default async function GroupDetailPage(props: { params: Promise<{ groupId
   // 部品の上の余白は打ち消す。打ち消さないと、PCの2列で右の列の見出しだけが左の列より下にずれる
   const overview = (
     <div className="flex flex-col gap-6 [&>*]:mt-0">
+      {/* 集まったときに最初に目に入るよう、ようすの先頭に置く（2026-12-19 ユーザー判断） */}
+      {notes && (
+        <GroupNotes
+          groupId={group.id}
+          notes={notes}
+          members={[...memberNames].map(([userId, name]) => ({ userId, name }))}
+          currentUserId={currentUser.id}
+        />
+      )}
       {/* 記録が1件も無いグループでは出さない（これから使うグループで空の大きな枠が出ないように） */}
       {playTotals && playTotals.totalMs > 0 && (
         <PlayTotalBanner

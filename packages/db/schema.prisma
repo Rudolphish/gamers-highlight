@@ -130,6 +130,9 @@ model User {
   proposedGames      GroupGameProposal[]         @relation("ProposalProposedBy")
   proposalReactions  GroupGameProposalReaction[]
   proposalPurchases  GroupGameProposalPurchase[]
+  groupNotes         GroupNote[]                 @relation("GroupNoteAuthor")
+  editedGroupNotes   GroupNote[]                 @relation("GroupNoteEditor")
+  groupNoteMentions  GroupNoteMention[]
   gameInterests      GroupGameInterest[]
   photoReactions     PhotoReaction[]
   describedPhotos    Photo[]                     @relation("PhotoDescriptionEditor")
@@ -161,6 +164,7 @@ model Group {
   games     GroupGame[]
   proposals GroupGameProposal[]
   invites   GroupInvite[]
+  notes     GroupNote[]
 
   notificationTargets GroupNotificationTarget[]
 
@@ -771,4 +775,46 @@ model PlayLogOptOut {
 
   @@id([groupId, userId])
   @@map("play_log_opt_outs")
+}
+
+/// グループ画面の「メモ」（付箋。2026-12-19 ユーザー判断）。
+/// 集まったメンバーで決めたこと（次に買う候補・次に集まる日時など）を、その場にいなかった人へ残すための覚え書き。
+/// **グループの中身のキャッシュ（`getGroupContent`）には載せず、ページが毎回読む**（`lib/groupNotes.ts`）。
+/// 編集・削除はメンバー全員ができる（冷蔵庫の付箋と同じで、用が済んだら誰でも剥がす）。
+model GroupNote {
+  id         String   @id @default(cuid())
+  groupId    String
+  /// 書いた人。退会しても付箋は残す（名前を出すために User 自体は消さない運用）
+  authorId   String
+  /// 本文。上限は `lib/groupNotes.ts` の `NOTE_MAX_LENGTH`（APIで検証する）
+  body       String
+  /// 最後に書き換えた人。null＝書いてから一度も書き換えていない（画面の「編集済み」はこれで出す）
+  editedById String?
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  group    Group              @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  author   User               @relation("GroupNoteAuthor", fields: [authorId], references: [id])
+  editedBy User?              @relation("GroupNoteEditor", fields: [editedById], references: [id])
+  mentions GroupNoteMention[]
+
+  @@index([groupId, createdAt])
+  @@map("group_notes")
+}
+
+/// 付箋の宛先（本文の「@名前」）と、その人が「確認した」か。
+/// **宛先は表示名ではなくユーザーIDで持つ。** 本文の「@名前」は書いた時点の表示用の文字にすぎず、
+/// 名前を変えても、同じ名前の人がいても宛先はずれない。
+model GroupNoteMention {
+  noteId      String
+  userId      String
+  /// 「確認した」を押した時刻。null＝まだ（グループ画面でその人にだけ枠で目立たせる）
+  confirmedAt DateTime?
+
+  note GroupNote @relation(fields: [noteId], references: [id], onDelete: Cascade)
+  user User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([noteId, userId])
+  @@index([userId])
+  @@map("group_note_mentions")
 }

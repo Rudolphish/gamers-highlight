@@ -2892,7 +2892,12 @@ if (block()) {
     // 帯は「ようす」の区画の先頭に置く（デザイン刷新の段階5。スマホはタブ、PCは右の列の先頭）。
     // 以前は「アルバムより上」を見ていたが、スマホではアルバムは別のタブなので比べられない
     const bannerFirst = (await banner.count()) > 0
-      ? await banner.evaluate((el) => !!el.closest('[data-tab="overview"]') && el.parentElement?.firstElementChild === el)
+      // 2026-12-19 から「ようす」の先頭は「メモ」（付箋）。帯はその次（メモの区画を除いた先頭）
+      ? await banner.evaluate((el) => {
+          if (!el.closest('[data-tab="overview"]')) return false;
+          const first = [...(el.parentElement?.children ?? [])].find((c) => c.getAttribute("data-testid") !== "group-notes");
+          return first === el;
+        })
       : false;
     const topLink = await banner.getByRole("link").count();
     // 同じゲーム詳細へのリンクは帯にもあるので、一覧のカード（「〇〇が追加」がある方）に絞る
@@ -5271,6 +5276,162 @@ if (block()) {
     rows.push({ id: "B161", item: "部品のファイルを読み込めなかったときの立て直し", expected: "-", actual: "未確認", ok: false, note: `途中で中断（${seen.join(" ／ ")}）: ${String(e.message ?? e).slice(0, 120)}` });
   } finally {
     await ctx.close();
+  }
+}
+
+// グループ画面の「メモ」（付箋。2026-12-19）。スマホ幅で「@」を打つと候補が出て、選ぶと宛先になる。
+// 書き換えでは「@名前」の形で戻り、剥がすは確かめの箱を通す。PC 幅では右の列（ようす）の先頭に出る。
+// 宛先の人が開くと枠が出て、「確認した」で消える（B163）。後片付けも画面か API で剥がす
+if (block()) {
+  const p = await context.newPage();
+  const problems = [];
+  watchPageErrors(p, problems);
+  const bad = [];
+  const seen = [];
+  const notes = p.getByTestId("group-note");
+  try {
+    await gotoSettled(p, `${BASE}/groups/${ids.groupId}`);
+    const section = p.getByTestId("group-notes");
+    await section.getByRole("button", { name: "メモを貼る" }).click();
+    const box = p.locator("#note-editor-text");
+    await box.click();
+    // 「@」だけ: 自分（管理者ユーザー）以外のメンバーが出る
+    await box.pressSequentially("@");
+    const cand = p.getByTestId("note-mention-candidates").getByRole("button");
+    await cand.first().waitFor({ timeout: 5000 }).catch(() => {});
+    const allCand = await cand.allInnerTexts().catch(() => []);
+    // 「@一」: 名前の頭で絞り込む
+    await box.pressSequentially("一");
+    await p.waitForTimeout(200);
+    const candTexts = await cand.allInnerTexts().catch(() => []);
+    seen.push(`候補（@）=${JSON.stringify(allCand)} 候補（@一）=${JSON.stringify(candTexts)}`);
+    if (!allCand.includes("@一般メンバー")) bad.push("「@」でメンバーが候補に出ていない");
+    if (allCand.includes("@管理者ユーザー")) bad.push("自分が宛先の候補に出ている");
+    if (!(candTexts.length === 1 && candTexts[0] === "@一般メンバー")) bad.push("「@一」で一般メンバーだけに絞り込まれていない");
+    await cand.first().click();
+    await box.pressSequentially("B162の付箋");
+    const typed = await box.inputValue();
+    seen.push(`入力=${JSON.stringify(typed)}`);
+    if (typed !== "@一般メンバー B162の付箋") bad.push("候補を選んだ後の入力欄が「@一般メンバー B162の付箋」になっていない");
+    await p.getByTestId("note-editor").getByRole("button", { name: "貼る" }).click();
+    const mine = notes.filter({ hasText: "B162の付箋" });
+    await mine.first().waitFor({ timeout: 15000 }).catch(() => {});
+    const mention = await mine.first().getByTestId("note-mention").innerText().catch(() => "");
+    seen.push(`宛先の表示=${mention}`);
+    if (mention !== "@一般メンバー") bad.push("貼った付箋に「@一般メンバー」が宛先として出ていない");
+    const stored = await p.evaluate(async (g) => (await (await fetch(`/groups/${g}`)).text()).includes("B162の付箋"), ids.groupId);
+    if (!stored) bad.push("貼った付箋がサーバーの画面に出ていない");
+
+    // 書き換え: 入力欄には「@名前」の形で戻る
+    await mine.first().getByRole("button", { name: "メモを書き換える" }).click();
+    const editBox = p.locator("#note-editor-text");
+    const before = await editBox.inputValue();
+    seen.push(`書き換え前=${JSON.stringify(before)}`);
+    if (before !== "@一般メンバー B162の付箋") bad.push("書き換えの入力欄が「@名前」の形で戻っていない");
+    await editBox.fill("@一般メンバー B162の付箋（書き換え）");
+    await p.getByTestId("note-editor").getByRole("button", { name: "保存" }).click();
+    const editedNote = notes.filter({ hasText: "B162の付箋（書き換え）" });
+    await editedNote.first().waitFor({ timeout: 15000 }).catch(() => {});
+    const meta = await editedNote.first().innerText().catch(() => "");
+    if (!meta.includes("（編集済み）")) bad.push("書き換えた付箋に「（編集済み）」が出ていない");
+    if ((await editedNote.first().getByTestId("note-mention").count().catch(() => 0)) !== 1) bad.push("書き換えた後に宛先が残っていない");
+
+    // PC 幅: ようす（右の列）の先頭で、最近の動きより上
+    await p.setViewportSize({ width: 1280, height: 900 });
+    await p.waitForTimeout(300);
+    const [nb, ab, rb] = await Promise.all([
+      section.boundingBox(),
+      p.locator("#group-tab-albums").boundingBox(),
+      p.locator("#group-tab-overview").boundingBox(),
+    ]);
+    seen.push(`PC: メモ x=${Math.round(nb?.x ?? -1)} y=${Math.round(nb?.y ?? -1)} / アルバム x=${Math.round(ab?.x ?? -1)} / ようす y=${Math.round(rb?.y ?? -1)}`);
+    if (!nb || !ab || !rb || nb.x <= ab.x + ab.width - 1 || Math.abs(nb.y - rb.y) > 2) bad.push("PC 幅でメモが右の列の先頭に出ていない");
+    await p.setViewportSize({ width: 390, height: 844 });
+    await p.waitForTimeout(300);
+
+    // 剥がす: 確かめの箱を通す
+    await editedNote.first().getByRole("button", { name: "メモを剥がす" }).click();
+    const dialog = p.getByRole("alertdialog");
+    await dialog.waitFor({ timeout: 5000 }).catch(() => {});
+    if (!(await dialog.isVisible().catch(() => false))) bad.push("剥がすときに確かめの箱が出ない");
+    await dialog.getByRole("button", { name: "剥がす" }).click();
+    await notes.filter({ hasText: "B162の付箋" }).first().waitFor({ state: "detached", timeout: 15000 }).catch(() => {});
+    if ((await notes.filter({ hasText: "B162の付箋" }).count()) !== 0) bad.push("剥がした付箋が画面に残っている");
+    if (problems.length) bad.push(`ページの例外: ${problems.slice(0, 2).join(" / ")}`);
+    rows.push({
+      id: "B162",
+      item: "グループ画面の「メモ」で、「@」から宛先を選んで貼り、書き換え（@名前の形で戻る）・剥がす（確かめの箱）ができ、PC 幅では右の列の先頭に出る",
+      expected: "崩れ 0件",
+      actual: `${bad.length ? bad.join(" / ") : "崩れなし"}（${seen.join(" ／ ")}）`,
+      ok: bad.length === 0,
+      note: "",
+    });
+  } catch (e) {
+    rows.push({ id: "B162", item: "グループ画面の「メモ」の貼る・書き換え・剥がす", expected: "-", actual: "未確認", ok: false, note: `途中で中断（${seen.join(" ／ ")}）: ${String(e.message ?? e).slice(0, 120)}` });
+  } finally {
+    await p.close();
+  }
+}
+
+if (block()) {
+  const memberCtx = await browser.newContext();
+  await memberCtx.addCookies([
+    {
+      name: "next-auth.session-token",
+      value: await encode({ token: { name: "member", email: "member@example.com", sub: "member@example.com" }, secret: SECRET, maxAge: 3600 }),
+      domain: "127.0.0.1",
+      path: "/",
+      httpOnly: true,
+    },
+  ]);
+  const p = await context.newPage();
+  const problems = [];
+  watchPageErrors(p, problems);
+  const bad = [];
+  const seen = [];
+  let noteId = null;
+  try {
+    // 一般メンバーが管理者あての付箋を貼る（宛先は <@ID>）
+    const res = await memberCtx.request.post(`${BASE}/api/groups/${ids.groupId}/notes`, {
+      data: { body: `<@${ids.adminId}> B163の付箋` },
+    });
+    noteId = (await res.json().catch(() => null))?.note?.id ?? null;
+    seen.push(`貼る=${res.status()}`);
+    if (res.status() !== 201) bad.push("付箋を貼れていない（確かめになっていない）");
+    await gotoSettled(p, `${BASE}/groups/${ids.groupId}`);
+    const note = p.getByTestId("group-note").filter({ hasText: "B163の付箋" }).first();
+    const ringBefore = await note.getAttribute("data-for-me").catch(() => null);
+    const badge = await p.getByTestId("group-notes-unconfirmed").innerText().catch(() => "");
+    seen.push(`枠=${ringBefore} 件数=${badge}`);
+    if (ringBefore !== "true") bad.push("宛先の人に付箋が目立って出ていない");
+    if (!/あなた宛て \d+/.test(badge)) bad.push("見出しに「あなた宛て」の件数が出ていない");
+    await note.getByRole("button", { name: "確認した" }).click();
+    await p.waitForFunction(
+      () => ![...document.querySelectorAll('[data-testid="group-note"]')].some((el) => el.textContent.includes("B163の付箋") && el.getAttribute("data-for-me") === "true"),
+      null,
+      { timeout: 15000 }
+    ).catch(() => {});
+    const after = p.getByTestId("group-note").filter({ hasText: "B163の付箋" }).first();
+    const ringAfter = await after.getAttribute("data-for-me").catch(() => "error");
+    const text = await after.innerText().catch(() => "");
+    seen.push(`確認後: 枠=${ringAfter}`);
+    if (ringAfter !== null) bad.push("「確認した」を押しても枠が消えない");
+    if (!text.includes("管理者ユーザー 確認済み")) bad.push("「管理者ユーザー 確認済み」が出ていない");
+    if (problems.length) bad.push(`ページの例外: ${problems.slice(0, 2).join(" / ")}`);
+    rows.push({
+      id: "B163",
+      item: "宛先に入った人がグループ画面を開くと付箋が枠で目立ち、見出しに件数が出て、「確認した」で枠が消えて「〇〇 確認済み」になる",
+      expected: "崩れ 0件",
+      actual: `${bad.length ? bad.join(" / ") : "崩れなし"}（${seen.join(" ／ ")}）`,
+      ok: bad.length === 0,
+      note: "",
+    });
+  } catch (e) {
+    rows.push({ id: "B163", item: "宛先の付箋の目立たせ方と「確認した」", expected: "-", actual: "未確認", ok: false, note: `途中で中断（${seen.join(" ／ ")}）: ${String(e.message ?? e).slice(0, 120)}` });
+  } finally {
+    if (noteId) await memberCtx.request.delete(`${BASE}/api/groups/${ids.groupId}/notes/${noteId}`).catch(() => {});
+    await p.close();
+    await memberCtx.close();
   }
 }
 
