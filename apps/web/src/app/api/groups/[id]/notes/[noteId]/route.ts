@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/currentUser";
 import { db } from "@/lib/db";
 import { hasGroupPermission } from "@/lib/permissions";
-import { groupMemberNames, validateNoteBody } from "@/lib/groupNotes";
+import { groupNoteRefs, validateNoteBody } from "@/lib/groupNotes";
 
 // audit-activity-log: 意図的に記録しない（付箋は覚え書き。最近の動き・カレンダーに出すと騒がしくなるため。2026-12-19 ユーザー判断）
 
@@ -28,9 +28,9 @@ export async function PATCH(req: Request, props: Params) {
   if (!(await findNote(params.id, params.noteId))) return NextResponse.json({ error: "not found" }, { status: 404 });
 
   const json = await req.json().catch(() => null);
-  const names = await groupMemberNames(params.id);
-  if (!names) return NextResponse.json({ error: "not found" }, { status: 404 });
-  const parsed = validateNoteBody(json?.body, names);
+  const refs = await groupNoteRefs(params.id, json?.body);
+  if (!refs) return NextResponse.json({ error: "not found" }, { status: 404 });
+  const parsed = validateNoteBody(json?.body, refs);
   if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: 400 });
 
   // 宛先は本文から作り直す。**残った人の「確認した」は消さない**（誤字を直しただけで確認がやり直しにならないように）。
