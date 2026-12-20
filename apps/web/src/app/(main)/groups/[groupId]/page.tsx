@@ -122,6 +122,12 @@ export default async function GroupDetailPage(props: { params: Promise<{ groupId
   // 「最近の動き」（docs/play-log.md §11 の段階2）も同じく毎回読む。帯と並べて同時に引き、待ち時間を足さない
   // 「アプデ情報」（lib/gameUpdates.ts。毎朝ためるので、これも毎回読む）も一緒に引く
   // 「メモ」（付箋。lib/groupNotes.ts）も毎回読む（キャッシュに載せないので、貼ったらすぐ出る）
+  // 付箋の「#ゲーム名」の候補と表示に使う（ゲーム一覧と、ウィッシュリストに出ている提案。2026-12-20 ユーザー判断）
+  const noteRefs = {
+    names: memberNames,
+    games: new Map(group.games.map((g) => [g.id, g.title] as const)),
+    proposals: new Map(group.proposals.map((p) => [p.id, p.title] as const)),
+  };
   const [playTotals, recentDays, patchNotes, notes] = await Promise.all([
     getGroupPlayTotals(group.id).catch((e) => {
       console.error("[group] プレイ時間の取得に失敗", e);
@@ -136,7 +142,7 @@ export default async function GroupDetailPage(props: { params: Promise<{ groupId
       return [];
     }),
     // 取れなくてもページは出す（区画ごと出さない。null で「取れなかった」と「0枚」を分ける）
-    listGroupNotes(group.id, memberNames).catch((e) => {
+    listGroupNotes(group.id, noteRefs).catch((e) => {
       console.error("[group] メモの取得に失敗", e);
       return null;
     }),
@@ -247,6 +253,10 @@ export default async function GroupDetailPage(props: { params: Promise<{ groupId
           groupId={group.id}
           notes={notes}
           members={[...memberNames].map(([userId, name]) => ({ userId, name }))}
+          games={[
+            ...group.games.map((g) => ({ ref: "game" as const, id: g.id, title: g.title })),
+            ...group.proposals.map((p) => ({ ref: "proposal" as const, id: p.id, title: p.title })),
+          ]}
           currentUserId={currentUser.id}
         />
       )}

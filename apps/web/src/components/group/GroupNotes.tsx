@@ -1,9 +1,10 @@
 "use client";
 
 import { useLayoutEffect, useRef, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Pencil, Plus, StickyNote, Trash2 } from "lucide-react";
-import type { GroupNoteView } from "@/lib/groupNotes";
+import type { GroupNoteView, NoteSegment } from "@/lib/groupNotes";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import {
   addButton,
@@ -19,11 +20,18 @@ import {
 const MAX_LENGTH = 200;
 
 export type NoteMember = { userId: string; name: string };
+/** 「#」の候補。グループのゲーム（`game`）とウィッシュリストに出ている提案（`proposal`） */
+export type NoteGame = { ref: "game" | "proposal"; id: string; title: string };
+
+/** 消えたゲームの表示（`lib/groupNotes.ts` の `MISSING_GAME_LABEL` の写し） */
+const MISSING_GAME_LABEL = "削除されたゲーム";
 
 /**
  * グループ画面の「ようす」の先頭に置く「メモ」（付箋。lib/groupNotes.ts）。
  *
  * - 本文で「@」を打つと、入力欄の上にメンバーの候補が出る。選ぶと「@名前 」が入り、その人が宛先になる
+ * - 「#」を打つとゲーム（ゲーム一覧とウィッシュリスト）の候補が出る。選ぶと「#タイトル 」が入り、
+ *   付箋の上ではゲーム詳細（提案は提案の詳細。採用済みならゲーム詳細へ転送される）へのリンクになる（2026-12-20 ユーザー判断）
  * - 宛先の人が開くと、その付箋を枠で目立たせて「確認した」を出す
  * - 書き換え・剥がすはメンバー全員ができる（2026-12-19 ユーザー判断）
  *
@@ -34,11 +42,13 @@ export function GroupNotes({
   groupId,
   notes,
   members,
+  games,
   currentUserId,
 }: {
   groupId: string;
   notes: GroupNoteView[];
   members: NoteMember[];
+  games: NoteGame[];
   currentUserId: string;
 }) {
   const router = useRouter();
@@ -111,6 +121,7 @@ export function GroupNotes({
         <div className="mt-3">
           <NoteEditor
             members={members}
+            games={games}
             currentUserId={currentUserId}
             initialText=""
             submitLabel="貼る"
@@ -135,6 +146,7 @@ export function GroupNotes({
                 <li key={n.id}>
                   <NoteEditor
                     members={members}
+                    games={games}
                     currentUserId={currentUserId}
                     initialText={n.editText}
                     submitLabel="保存"
@@ -156,15 +168,9 @@ export function GroupNotes({
               >
                 {highlight && <p className="text-xs font-bold text-steam-blue">あなた宛てのメモ</p>}
                 <p className="whitespace-pre-wrap break-words text-sm leading-relaxed text-steam-text">
-                  {n.segments.map((s, i) =>
-                    s.kind === "text" ? (
-                      <span key={i}>{s.text}</span>
-                    ) : (
-                      <span key={i} data-testid="note-mention" className="font-bold text-steam-blue">
-                        {`@${s.name}`}
-                      </span>
-                    )
-                  )}
+                  {n.segments.map((s, i) => (
+                    <Segment key={i} segment={s} groupId={groupId} />
+                  ))}
                 </p>
                 <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                   {n.mentions
@@ -237,9 +243,46 @@ export function GroupNotes({
   );
 }
 
-/** 入力欄の「@名前」を `<@ID>` に置き換える。長い名前から置き換える（「@A」が「@AB」の頭に当たらないように） */
-export function toStoredBody(text: string, members: NoteMember[]): string {
+function Segment({ segment: s, groupId }: { segment: NoteSegment; groupId: string }) {
+  if (s.kind === "text") return <span>{s.text}</span>;
+  if (s.kind === "mention") {
+    return (
+      <span data-testid="note-mention" className="font-bold text-steam-blue">
+        {`@${s.name}`}
+      </span>
+    );
+  }
+  // 消えたゲーム・提案はリンクにしない（行き先が404になるため）
+  if (s.title === null) {
+    return (
+      <span data-testid="note-game-missing" className="text-steam-muted">
+        {`#${MISSING_GAME_LABEL}`}
+      </span>
+    );
+  }
+  const href = `/groups/${groupId}/${s.ref === "game" ? "games" : "proposals"}/${s.id}`;
+  return (
+    <Link href={href} data-testid="note-game" className="font-bold text-steam-blue underline-offset-2 hover:underline">
+      {`#${s.title}`}
+    </Link>
+  );
+}
+
+/**
+ * 入力欄の「#タイトル」を `<#g:ID>` / `<#p:ID>` に、「@名前」を `<@ID>` に置き換える。
+ * どちらも長いものから置き換える（「@A」が「@AB」の頭に当たらないように）。
+ * 同じタイトルがゲーム一覧とウィッシュリストの両方にあるときはゲーム一覧を指す。
+ * ゲームを先に置き換える（タイトルに「@名前」が含まれていても宛先にしない）
+ */
+export function toStoredBody(text: string, members: NoteMember[], games: NoteGame[] = []): string {
   let out = text;
+  const byTitle = new Map<string, NoteGame>();
+  for (const g of [...games].sort((a, b) => (a.ref === b.ref ? 0 : a.ref === "game" ? -1 : 1))) {
+    if (g.title && !byTitle.has(g.title)) byTitle.set(g.title, g);
+  }
+  for (const g of [...byTitle.values()].sort((a, b) => b.title.length - a.title.length)) {
+    out = out.split(`#${g.title}`).join(`<#${g.ref === "game" ? "g" : "p"}:${g.id}>`);
+  }
   for (const m of [...members].sort((a, b) => b.name.length - a.name.length)) {
     if (!m.name) continue;
     out = out.split(`@${m.name}`).join(`<@${m.userId}>`);
@@ -249,6 +292,7 @@ export function toStoredBody(text: string, members: NoteMember[]): string {
 
 function NoteEditor({
   members,
+  games,
   currentUserId,
   initialText,
   submitLabel,
@@ -257,6 +301,7 @@ function NoteEditor({
   onSubmit,
 }: {
   members: NoteMember[];
+  games: NoteGame[];
   currentUserId: string;
   initialText: string;
   submitLabel: string;
@@ -279,18 +324,28 @@ function NoteEditor({
     ref.current?.setSelectionRange(pos, pos);
   }, [text]);
 
-  // カーソルの直前が「@」＋空白を含まない文字のときだけ候補を出す（自分は宛先の候補に出さない）
-  const query = /@([^\s@]*)$/.exec(text.slice(0, caret));
+  // カーソルの直前が「@」（または「#」）＋空白を含まない文字のときだけ候補を出す（自分は宛先の候補に出さない）
+  const before = text.slice(0, caret);
+  const query = /@([^\s@#]*)$/.exec(before);
   const candidates = query
     ? members.filter((m) => m.userId !== currentUserId && m.name.toLowerCase().startsWith(query[1].toLowerCase()))
+    : [];
+  // ゲームはタイトルのどこに当たってもよい（「モンハン」のように途中の語で探すことが多いため）。多すぎると入力欄が押し下がるので8件まで
+  const gameQuery = /#([^\s@#]*)$/.exec(before);
+  const gameCandidates = gameQuery
+    ? games.filter((g) => g.title.toLowerCase().includes(gameQuery[1].toLowerCase())).slice(0, 8)
     : [];
   const length = [...text].length;
   const tooLong = length > MAX_LENGTH;
 
   function pick(m: NoteMember) {
-    if (!query) return;
-    const start = caret - query[0].length;
-    const insert = `@${m.name} `;
+    if (query) insertAt(query[0].length, `@${m.name} `);
+  }
+  function pickGame(g: NoteGame) {
+    if (gameQuery) insertAt(gameQuery[0].length, `#${g.title} `);
+  }
+  function insertAt(typed: number, insert: string) {
+    const start = caret - typed;
     const next = text.slice(0, start) + insert + text.slice(caret);
     const pos = start + insert.length;
     pendingCaret.current = pos;
@@ -305,7 +360,7 @@ function NoteEditor({
       onSubmit={(e) => {
         e.preventDefault();
         if (!text.trim() || tooLong || busy) return;
-        onSubmit(toStoredBody(text.trim(), members));
+        onSubmit(toStoredBody(text.trim(), members, games));
       }}
     >
       {candidates.length > 0 && (
@@ -320,8 +375,20 @@ function NoteEditor({
           </div>
         </div>
       )}
+      {gameCandidates.length > 0 && (
+        <div>
+          <p className="text-xs text-steam-muted">ゲームの候補</p>
+          <div className="mt-1.5 flex flex-wrap gap-2" data-testid="note-game-candidates">
+            {gameCandidates.map((g) => (
+              <button key={`${g.ref}:${g.id}`} type="button" onClick={() => pickGame(g)} className={chipButton(false)}>
+                {g.ref === "game" ? `#${g.title}` : `#${g.title}（ウィッシュ）`}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
       <label className="text-xs text-steam-muted" htmlFor="note-editor-text">
-        {`メモ（${MAX_LENGTH}字まで。「@」で宛先を付けられます）`}
+        {`メモ（${MAX_LENGTH}字まで。「@」で宛先、「#」でゲームを付けられます）`}
       </label>
       <textarea
         id="note-editor-text"
@@ -334,7 +401,7 @@ function NoteEditor({
           setCaret(e.target.selectionStart ?? e.target.value.length);
         }}
         onSelect={(e) => setCaret(e.currentTarget.selectionStart ?? 0)}
-        placeholder="例: @D 次に買う候補は〇〇。土曜21時から"
+        placeholder="例: @D 次に買う候補は #〇〇。土曜21時から"
         className="min-h-[88px] w-full resize-y rounded-lg border border-steam-border bg-steam-bg px-3 py-2 text-sm leading-relaxed text-steam-text outline-none focus:border-steam-blue"
       />
       <div className="flex items-center gap-2">

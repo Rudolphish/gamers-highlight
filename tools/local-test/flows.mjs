@@ -5939,6 +5939,77 @@ try {
   for (const n of await db.groupNote.findMany({ where: { groupId: group.id }, select: { id: true } })) {
     await api(`${base}/${n.id}`, { method: "DELETE", cookie: memberCookie });
   }
+
+  // ── 付箋のゲームの印（2026-12-20）。<#g:ゲームID> と <#p:提案ID>。どちらもそのグループのものだけ ──
+  const game = await db.groupGame.findFirst({ where: { groupId: group.id }, select: { id: true, title: true } });
+  const proposal = await db.groupGameProposal.findFirst({ where: { groupId: group.id }, select: { id: true, title: true } });
+  // よそのグループのゲームと提案（シードには無いので、ここで作ってこの確認の終わりに消す）
+  const otherGame = await db.groupGame.upsert({
+    where: { groupId_steamAppId: { groupId: otherGroup.id, steamAppId: 3801 } },
+    create: { groupId: otherGroup.id, steamAppId: 3801, title: "よそのゲームF380", addedById: outsider.id },
+    update: {},
+    select: { id: true },
+  });
+  const otherProposal = await db.groupGameProposal.create({
+    data: { groupId: otherGroup.id, steamAppId: 3802, title: "よその提案F380", proposedById: outsider.id },
+    select: { id: true },
+  });
+  const gameBody = `<@${admin.id}> 次は <#g:${game.id}> か <#p:${proposal.id}> F378`;
+  const withGame = await api(base, { method: "POST", cookie: memberCookie, body: { body: gameBody } });
+  const gameNoteId = withGame.json?.note?.id;
+  const gameRow = gameNoteId ? await db.groupNote.findUnique({ where: { id: gameNoteId } }) : null;
+  check(
+    "F378 付箋の本文にグループのゲーム <#g:ID> とウィッシュリストの提案 <#p:ID> を埋めて保存できる",
+    withGame.status === 201 && gameRow?.body === gameBody,
+    `status=${withGame.status} ${withGame.text.slice(0, 120)}`
+  );
+
+  const gameHtml = await pageHtml(memberCookie);
+  const gameHref = `href="/groups/${group.id}/games/${game.id}"`;
+  const proposalHref = `href="/groups/${group.id}/proposals/${proposal.id}"`;
+  const esc = (t) => t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  check(
+    "F379 付箋の上ではゲームが「#タイトル」のゲーム詳細へのリンクに、提案は提案の詳細へのリンクになる（ID の印は出ない）",
+    gameHtml.includes(gameHref) && gameHtml.includes(proposalHref) && gameHtml.includes(`#${esc(game.title)}`) &&
+      gameHtml.includes(`#${esc(proposal.title)}`) && !gameHtml.includes(`#g:${game.id}`) && !gameHtml.includes(`&lt;#p:`),
+    `ゲームへ=${gameHtml.includes(gameHref)} 提案へ=${gameHtml.includes(proposalHref)} 題=${gameHtml.includes(`#${esc(game.title)}`)}/${gameHtml.includes(`#${esc(proposal.title)}`)} 印=${gameHtml.includes(`#g:${game.id}`)}`
+  );
+
+  const [crossGame, crossProposal, unknownGame, editCross] = await Promise.all([
+    api(base, { method: "POST", cookie: memberCookie, body: { body: `よそのゲーム <#g:${otherGame?.id ?? "none"}>` } }),
+    api(base, { method: "POST", cookie: memberCookie, body: { body: `よその提案 <#p:${otherProposal?.id ?? "none"}>` } }),
+    api(base, { method: "POST", cookie: memberCookie, body: { body: "無いゲーム <#g:doesnotexist>" } }),
+    api(`${base}/${gameNoteId}`, { method: "PATCH", cookie: memberCookie, body: { body: `よそのゲームへ書き換え <#g:${otherGame?.id ?? "none"}>` } }),
+  ]);
+  const gameRowAfter = gameNoteId ? await db.groupNote.findUnique({ where: { id: gameNoteId } }) : null;
+  check(
+    "F380 ほかのグループのゲーム・提案や無い ID は埋められない（貼る・書き換えとも 400。よそのタイトルを引かせない）",
+    Boolean(otherGame && otherProposal) && crossGame.status === 400 && crossProposal.status === 400 && unknownGame.status === 400 &&
+      editCross.status === 400 && gameRowAfter?.body === gameBody,
+    `よそのゲーム=${crossGame.status} よその提案=${crossProposal.status} 無いID=${unknownGame.status} 書換=${editCross.status} よそのデータ=${Boolean(otherGame)}/${Boolean(otherProposal)}`
+  );
+
+  // 貼った後にゲームが消えた付箋（API では作れないので、消えた後の本文を直接置く。後片付けは API で剥がす）
+  await db.groupNote.create({ data: { groupId: group.id, authorId: member.id, body: "消えた <#g:deletedgameF381> の話" } });
+  const ghostHtml = await pageHtml(memberCookie);
+  // 本文の中に描かれているかで見る（書き換え用の文字「#削除されたゲーム」はページのデータにも入っているので、文字があるだけでは見たことにならない）
+  const missingShown = /data-testid="note-game-missing"[^>]*>#削除されたゲーム</.test(ghostHtml);
+  const titleLen = [...`#${game.title}`].length + [...`#${proposal.title}`].length + "@管理者ユーザー".length;
+  const filler = "あ".repeat(200 - titleLen - [..." 次は  か  "].length);
+  const [fits, over1] = await Promise.all([
+    api(`${base}/${gameNoteId}`, { method: "PATCH", cookie: memberCookie, body: { body: `<@${admin.id}> 次は <#g:${game.id}> か <#p:${proposal.id}> ${filler}` } }),
+    api(`${base}/${gameNoteId}`, { method: "PATCH", cookie: memberCookie, body: { body: `<@${admin.id}> 次は <#g:${game.id}> か <#p:${proposal.id}> ${filler}あ` } }),
+  ]);
+  check(
+    "F381 消えたゲームは「#削除されたゲーム」と出てリンクにならず（行き先の無い href を作らない）、文字数はゲームを「#タイトル」として数える",
+    missingShown && !/href="[^"]*deletedgameF381/.test(ghostHtml) && fits.status === 200 && over1.status === 400,
+    `削除表示=${missingShown} リンク=${/href="[^"]*deletedgameF381/.test(ghostHtml)} 200字=${fits.status} 201字=${over1.status}`
+  );
+  await db.groupGameProposal.delete({ where: { id: otherProposal.id } });
+  await db.groupGame.delete({ where: { id: otherGame.id } });
+  for (const n of await db.groupNote.findMany({ where: { groupId: group.id }, select: { id: true } })) {
+    await api(`${base}/${n.id}`, { method: "DELETE", cookie: memberCookie });
+  }
 } catch (e) {
   check("F370x メモ（付箋）の確認が途中で例外になった（以降は未確認）", false, e?.stack ?? e);
 }

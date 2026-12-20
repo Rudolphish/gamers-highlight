@@ -24,6 +24,15 @@ export type PatchNote = {
 
 export const PATCH_NOTES: PatchNote[] = [
   {
+    version: "2.11.0",
+    date: "2026-12-20",
+    added: [
+      "メモの本文で「#」を打つと、グループのゲーム一覧とウィッシュリストのゲームが候補に出るようにしました。選ぶとメモの中にゲームの名前が入り、押すとそのゲームの詳細に移れます。「次に買う候補はこれ」のように使ってください。",
+    ],
+    changed: [],
+    fixed: [],
+  },
+  {
     version: "2.10.0",
     date: "2026-12-20",
     added: [

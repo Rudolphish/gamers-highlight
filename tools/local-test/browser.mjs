@@ -5435,6 +5435,96 @@ if (block()) {
   }
 }
 
+// 付箋のゲームの印（2026-12-20）。「#」を打つとゲーム一覧とウィッシュリストの候補が出て、選ぶと「#タイトル」が入る。
+// 貼った付箋ではゲーム詳細（提案は提案の詳細）へのリンクになり、押すとその画面へ移る。後片付けは画面で剥がす
+if (block()) {
+  const p = await context.newPage();
+  const problems = [];
+  watchPageErrors(p, problems);
+  const bad = [];
+  const seen = [];
+  const groupUrl = `${BASE}/groups/${ids.groupId}`;
+  const mine = () => p.getByTestId("group-note").filter({ hasText: "B164の付箋" });
+  // ウィッシュリストの提案はこの確認の中で作る（シードの提案は先の確認で採用され、ゲーム一覧へ移っていることがある）
+  let proposalId = null;
+  try {
+    const made = await context.request.post(`${BASE}/api/groups/${ids.groupId}/proposals`, {
+      data: { steamAppId: 3164, title: "B164 Theft Proposal" },
+    });
+    const madeJson = await made.json().catch(() => null);
+    proposalId = madeJson?.proposal?.id ?? madeJson?.id ?? null;
+    seen.push(`提案=${made.status()}`);
+    if (!proposalId) bad.push("ウィッシュリストの提案を作れていない（確かめになっていない）");
+    await gotoSettled(p, groupUrl);
+    await p.getByTestId("group-notes").getByRole("button", { name: "メモを貼る" }).click();
+    const box = p.locator("#note-editor-text");
+    await box.click();
+    const cand = p.getByTestId("note-game-candidates").getByRole("button");
+    // 「#ウィ」: タイトルの途中でも当たる（ゲーム一覧の「ウィッチャー3」）
+    await box.pressSequentially("#ウィ");
+    await cand.first().waitFor({ timeout: 5000 }).catch(() => {});
+    const c1 = await cand.allInnerTexts().catch(() => []);
+    if (!c1.includes("#ウィッチャー3")) bad.push("「#ウィ」でゲーム一覧のゲームが候補に出ていない");
+    await cand.filter({ hasText: "ウィッチャー3" }).first().click();
+    await box.pressSequentially("B164の付箋 #theft");
+    await p.waitForTimeout(200);
+    const c2 = await cand.allInnerTexts().catch(() => []);
+    seen.push(`候補（#ウィ）=${JSON.stringify(c1)} 候補（#theft）=${JSON.stringify(c2)}`);
+    if (!c2.includes("#B164 Theft Proposal（ウィッシュ）")) bad.push("「#theft」でウィッシュリストの提案が候補に出ていない（大文字小文字を区別しない途中一致）");
+    await cand.filter({ hasText: "B164 Theft Proposal" }).first().click();
+    await box.pressSequentially("も");
+    const typed = await box.inputValue();
+    seen.push(`入力=${JSON.stringify(typed)}`);
+    if (typed !== "#ウィッチャー3 B164の付箋 #B164 Theft Proposal も") bad.push("候補を選んだ後の入力欄が「#タイトル」の形になっていない");
+    await p.getByTestId("note-editor").getByRole("button", { name: "貼る" }).click();
+    await mine().first().waitFor({ timeout: 15000 }).catch(() => {});
+    const links = mine().first().getByTestId("note-game");
+    const texts = await links.allInnerTexts().catch(() => []);
+    const hrefs = await links.evaluateAll((els) => els.map((e) => e.getAttribute("href"))).catch(() => []);
+    seen.push(`リンク=${JSON.stringify(texts)} ${JSON.stringify(hrefs)}`);
+    if (JSON.stringify(texts) !== JSON.stringify(["#ウィッチャー3", "#B164 Theft Proposal"])) bad.push("付箋の上にゲームが「#タイトル」のリンクとして出ていない");
+    if (!(hrefs[0]?.startsWith(`/groups/${ids.groupId}/games/`) && hrefs[1] === `/groups/${ids.groupId}/proposals/${proposalId}`)) {
+      bad.push("リンクの行き先がゲーム詳細・提案の詳細になっていない");
+    }
+
+    // 書き換え: 入力欄には「#タイトル」の形で戻る
+    await mine().first().getByRole("button", { name: "メモを書き換える" }).click();
+    const before = await p.locator("#note-editor-text").inputValue();
+    seen.push(`書き換え前=${JSON.stringify(before)}`);
+    if (before !== "#ウィッチャー3 B164の付箋 #B164 Theft Proposal も") bad.push("書き換えの入力欄が「#タイトル」の形で戻っていない");
+    await p.getByTestId("note-editor").getByRole("button", { name: "やめる" }).click();
+
+    // 押すとゲーム詳細へ移る
+    await mine().first().getByTestId("note-game").first().click();
+    await p.waitForURL(/\/games\//, { timeout: 15000 }).catch(() => {});
+    const heading = await p.locator("h1").first().innerText().catch(() => "");
+    seen.push(`移動先=${new URL(p.url()).pathname} 見出し=${heading}`);
+    if (!/\/groups\/[^/]+\/games\/[^/]+$/.test(new URL(p.url()).pathname) || !heading.includes("ウィッチャー3")) bad.push("リンクを押してもゲーム詳細へ移らない");
+
+    if (problems.length) bad.push(`ページの例外: ${problems.slice(0, 2).join(" / ")}`);
+    rows.push({
+      id: "B164",
+      item: "付箋で「#」からゲーム一覧・ウィッシュリストのゲームを選べ、付箋の上ではゲーム詳細へのリンクになり、書き換えでは「#タイトル」の形で戻る",
+      expected: "崩れ 0件",
+      actual: `${bad.length ? bad.join(" / ") : "崩れなし"}（${seen.join(" ／ ")}）`,
+      ok: bad.length === 0,
+      note: "",
+    });
+  } catch (e) {
+    rows.push({ id: "B164", item: "付箋のゲームの印", expected: "-", actual: "未確認", ok: false, note: `途中で中断（${seen.join(" ／ ")}）: ${String(e.message ?? e).slice(0, 120)}` });
+  } finally {
+    // 後片付け: 画面で剥がす
+    await gotoSettled(p, groupUrl).catch(() => {});
+    for (let i = 0; i < 3 && (await mine().count().catch(() => 0)) > 0; i++) {
+      await mine().first().getByRole("button", { name: "メモを剥がす" }).click().catch(() => {});
+      await p.getByRole("alertdialog").getByRole("button", { name: "剥がす" }).click().catch(() => {});
+      await mine().first().waitFor({ state: "detached", timeout: 15000 }).catch(() => {});
+    }
+    if (proposalId) await context.request.delete(`${BASE}/api/groups/${ids.groupId}/proposals/${proposalId}`).catch(() => {});
+    await p.close();
+  }
+}
+
 await browser.close();
 block.done();
 if (FILTERED) {
