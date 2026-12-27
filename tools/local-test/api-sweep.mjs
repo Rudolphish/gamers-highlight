@@ -66,7 +66,8 @@ const cases = [
   ["R39", "Steam検索は要ログイン", "GET", "/api/steam/search?q=elden", null, { anon: 401, admin: 200 }],
   ["R26", "写真検索は要ログイン", "GET", "/api/photos/search?q=ELDEN", null, { anon: 401, admin: 200 }],
   ["R27", "ゲーム横断検索は要ログイン", "GET", "/api/search/group-games?q=elden", null, { anon: 401, admin: 200 }],
-  ["R28", "ユーザー一覧は要ログイン", "GET", "/api/users", null, { anon: 401, admin: 200 }],
+  // 全員の名前とメールアドレスを誰にでも返していたAPI。画面から使っていなかったので消した（2026-12-27）
+  ["R28", "ユーザー一覧のAPIは無い", "GET", "/api/users", null, { anon: 404, admin: 404, member: 404 }],
   ["R29", "自分の情報は要ログイン", "GET", "/api/users/me", null, { anon: 401, admin: 200 }],
   ["R30", "アップロードURL発行は要ログイン", "POST", "/api/photos/upload-url", { contentType: "image/png", sizeBytes: 1024 }, { anon: 401, admin: 201 }],
   // 提案の順位。**提案者本人だけ**が変えられる（seedの提案者は member）。
