@@ -200,7 +200,7 @@ Discordに貼られたリンクは拾わない（雑談で貼ったリンクま�
 | Discord | `POST /api/discord/ingest`（Botからの取り込み）、`POST /api/discord/tag`、`/api/discord/link`、`/api/discord/channel-mappings[/:id]` |
 | 内部API（Bot専用・`INTERNAL_API_SECRET`） | `/api/internal/assign-game`、`/api/internal/group-games`、`/api/internal/bot-heartbeat` |
 | 定期実行（`CRON_SECRET`） | `/api/cron/check-wishlist-prices`、`/api/cron/check-bot-health` |
-| 運用 | `POST /api/errors`（画面のエラー通報）、`/api/admin/error-notify`、`/api/admin/weekly-notify`、`/api/allowlist[/:id]`、`/api/users`、`/api/users/me` |
+| 運用 | `POST /api/errors`（画面のエラー通報）、`/api/admin/error-notify`、`/api/admin/weekly-notify`、`/api/allowlist[/:id]`、`/api/users/me` |
 
 **アップロード方式**：クライアント→サーバーへ直接バイナリを送るのではなく、R2の**署名付きPUT**を
 サーバーが発行し、クライアントから直接ストレージへPUTする。**POSTは使えない**（R2が501を返し、
