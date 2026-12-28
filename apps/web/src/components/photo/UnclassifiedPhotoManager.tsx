@@ -154,8 +154,8 @@ export function UnclassifiedPhotoManager({
                 />
               )}
               {item.mediaType === "VIDEO" && (
-                <span className="absolute bottom-1 right-1 flex items-center gap-0.5 rounded-sm bg-accent px-1 py-0.5 text-4xs font-bold text-white">
-                  <Play size={8} fill="white" /> {`${item.durationSeconds ?? "?"}s`}
+                <span className="absolute bottom-1 right-1 flex items-center gap-0.5 rounded-sm bg-accent px-1 py-0.5 text-4xs font-bold text-accent-ink">
+                  <Play size={8} fill="currentColor" /> {`${item.durationSeconds ?? "?"}s`}
                 </span>
               )}
               {item.mediaType === "YOUTUBE" && (

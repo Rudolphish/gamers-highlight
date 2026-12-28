@@ -7,6 +7,7 @@ import { Spinner } from "@/components/ui/Spinner";
 import { PROPOSAL_REACTION_LABELS } from "@/lib/gameLabels";
 import { chipButton, dangerButton } from "@/components/ui/buttonStyles";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
+import { apiErrorMessage, clientErrorMessage } from "@/lib/apiError";
 
 export type ReactionType = "LIKE" | "MAYBE" | "PASS";
 
@@ -78,13 +79,13 @@ export function ProposalVotePanel({
       });
       if (!res.ok) {
         const data = await res.json().catch(() => null);
-        throw new Error(data?.error ?? "投票に失敗しました");
+        throw new Error(apiErrorMessage(res.status, data, "投票に失敗しました"));
       }
       // 「みんなでやりたい」に上がった・戻った場合も、サーバー側の描画で切り替わる
       router.refresh();
     } catch (e) {
       setLocalVoters(previous);
-      setError(e instanceof Error ? e.message : "投票に失敗しました");
+      setError(clientErrorMessage(e, "投票に失敗しました"));
     } finally {
       setPending(false);
     }
@@ -98,12 +99,12 @@ export function ProposalVotePanel({
       const res = await fetch(`/api/groups/${groupId}/proposals/${proposalId}`, { method: "DELETE" });
       if (!res.ok) {
         const data = await res.json().catch(() => null);
-        throw new Error(data?.error ?? "取り下げに失敗しました");
+        throw new Error(apiErrorMessage(res.status, data, "取り下げに失敗しました"));
       }
       router.push(`/groups/${groupId}`);
       router.refresh();
     } catch (e) {
-      setError(e instanceof Error ? e.message : "取り下げに失敗しました");
+      setError(clientErrorMessage(e, "取り下げに失敗しました"));
       setWithdrawing(false);
       setConfirming(false);
     }

@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Bell, Check, Send } from "lucide-react";
 import { Spinner } from "@/components/ui/Spinner";
+import { apiErrorMessage, clientErrorMessage } from "@/lib/apiError";
 
 /**
  * エラー通知の投稿先DiscordチャンネルIDの設定。
@@ -33,11 +34,11 @@ export function ErrorNotifySetting({ channelId }: { channelId: string | null }) 
         body: JSON.stringify({ channelId: draft }),
       });
       const data = await res.json().catch(() => null);
-      if (!res.ok) throw new Error(data?.error ?? "保存に失敗しました");
+      if (!res.ok) throw new Error(apiErrorMessage(res.status, data, "保存に失敗しました"));
       setMessage(draft.trim() ? "保存しました。" : "通知を解除しました。");
       router.refresh();
     } catch (e) {
-      setError(e instanceof Error ? e.message : "保存に失敗しました");
+      setError(clientErrorMessage(e, "保存に失敗しました"));
     } finally {
       setSaving(false);
     }
@@ -51,10 +52,10 @@ export function ErrorNotifySetting({ channelId }: { channelId: string | null }) 
     try {
       const res = await fetch("/api/admin/error-notify", { method: "POST" });
       const data = await res.json().catch(() => null);
-      if (!res.ok) throw new Error(data?.error ?? "テスト投稿に失敗しました");
+      if (!res.ok) throw new Error(apiErrorMessage(res.status, data, "テスト投稿に失敗しました"));
       setMessage("テストメッセージを投稿しました。Discordを確認してください。");
     } catch (e) {
-      setError(e instanceof Error ? e.message : "テスト投稿に失敗しました");
+      setError(clientErrorMessage(e, "テスト投稿に失敗しました"));
     } finally {
       setTesting(false);
     }

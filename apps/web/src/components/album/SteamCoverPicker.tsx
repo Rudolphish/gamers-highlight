@@ -5,8 +5,9 @@ import { useRouter } from "next/navigation";
 import Image from "next/image";
 import { Gamepad2, X, Search, ImageIcon, Link2Off, AlertTriangle } from "lucide-react";
 import { Spinner } from "@/components/ui/Spinner";
-import { ghostIconButton, secondaryButton, textButton } from "@/components/ui/buttonStyles";
+import { ghostIconButton, secondaryButton, textButton, primaryButton } from "@/components/ui/buttonStyles";
 import { modalOverlay, modalPanel } from "@/components/ui/modalStyles";
+import { apiErrorMessage, clientErrorMessage } from "@/lib/apiError";
 
 type SteamResult = { appId: number; name: string; thumbnail: string };
 
@@ -116,14 +117,14 @@ export function SteamCoverPicker({
       });
       if (!res.ok) {
         const data = await res.json().catch(() => null);
-        throw new Error(typeof data?.error === "string" ? data.error : "連携に失敗しました");
+        throw new Error(apiErrorMessage(res.status, data, "連携に失敗しました"));
       }
       setPendingRelink(null);
       setAlsoRemovePrevious(false);
       setOpen(false);
       router.refresh();
     } catch (e) {
-      setError(e instanceof Error ? e.message : "連携に失敗しました");
+      setError(clientErrorMessage(e, "連携に失敗しました"));
     } finally {
       setLinkingId(null);
     }
@@ -250,7 +251,7 @@ export function SteamCoverPicker({
                   <button
                     onClick={() => linkGame(pendingRelink, alsoRemovePrevious)}
                     disabled={busy}
-                    className="flex items-center gap-1 rounded-sm bg-accent px-3 py-1.5 text-3xs font-bold text-accent-ink disabled:opacity-40"
+                    className={primaryButton}
                   >
                     {linkingId === pendingRelink.appId ? <Spinner size={11} /> : null}
                     付け替える
@@ -258,7 +259,7 @@ export function SteamCoverPicker({
                   <button
                     onClick={() => setPendingRelink(null)}
                     disabled={busy}
-                    className="rounded-sm border border-steam-border px-3 py-1.5 text-3xs text-steam-muted disabled:opacity-50"
+                    className={secondaryButton}
                   >
                     やめる
                   </button>
@@ -279,9 +280,9 @@ export function SteamCoverPicker({
               <button
                 onClick={handleSearch}
                 disabled={searching || !query.trim()}
-                className="flex flex-shrink-0 items-center gap-1 rounded-sm bg-accent px-3 py-2 text-xs font-bold text-accent-ink disabled:opacity-40"
+                className={primaryButton}
               >
-                {searching ? <Spinner size={12} /> : <Search size={12} />}
+                {searching ? <Spinner size={16} /> : <Search size={16} aria-hidden="true" />}
                 検索
               </button>
             </div>

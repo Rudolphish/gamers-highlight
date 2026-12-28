@@ -6,6 +6,7 @@ import { getCurrentUser } from "@/lib/currentUser";
 import { db } from "@/lib/db";
 import { formatRelativeTime } from "@/lib/relative-time";
 import { EmptyState } from "@/components/ui/EmptyState";
+import { primaryButton } from "@/components/ui/buttonStyles";
 
 // グループ一覧画面：自分が所有/参加しているグループ一覧
 export default async function GroupsPage() {
@@ -33,9 +34,9 @@ export default async function GroupsPage() {
         </h1>
         <Link
           href="/groups/new"
-          className="flex items-center gap-1.5 rounded-sm bg-accent px-3 py-2 text-xs font-bold text-accent-ink"
+          className={primaryButton}
         >
-          <Plus size={14} /> 新規グループ
+          <Plus size={16} aria-hidden="true" /> 新規グループ
         </Link>
       </div>
 
@@ -49,7 +50,7 @@ export default async function GroupsPage() {
             <Link
               key={group.id}
               href={`/groups/${group.id}`}
-              className="rounded-xl bg-steam-surface p-3 transition hover:border-steam-blue"
+              className="rounded-xl bg-steam-surface p-3 transition hover:ring-1 hover:ring-steam-blue"
             >
               <p className="truncate font-display text-base font-semibold text-steam-text">
                 {group.name}

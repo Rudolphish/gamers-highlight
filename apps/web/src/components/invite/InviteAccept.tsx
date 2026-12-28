@@ -5,6 +5,8 @@ import { useRouter } from "next/navigation";
 import { signIn } from "next-auth/react";
 import { LogIn, UserPlus } from "lucide-react";
 import { Spinner } from "@/components/ui/Spinner";
+import { apiErrorMessage, clientErrorMessage } from "@/lib/apiError";
+import { primaryButton } from "@/components/ui/buttonStyles";
 
 /**
  * 招待リンクからの参加ボタン。
@@ -40,12 +42,12 @@ export function InviteAccept({
       const res = await fetch(`/api/invites/${token}/claim`, { method: "POST" });
       if (!res.ok) {
         const data = await res.json().catch(() => null);
-        throw new Error(data?.error ?? "このリンクは使えません");
+        throw new Error(apiErrorMessage(res.status, data, "このリンクは使えません"));
       }
       // ログイン後は同じ招待ページへ戻す
       await signIn("discord", { callbackUrl: `/invite/${token}` });
     } catch (e) {
-      setError(e instanceof Error ? e.message : "ログインに失敗しました");
+      setError(clientErrorMessage(e, "ログインに失敗しました"));
       setPending(false);
     }
   }
@@ -57,13 +59,13 @@ export function InviteAccept({
     try {
       const res = await fetch(`/api/invites/${token}/accept`, { method: "POST" });
       const data = await res.json().catch(() => null);
-      if (!res.ok) throw new Error(data?.error ?? "参加できませんでした");
+      if (!res.ok) throw new Error(apiErrorMessage(res.status, data, "参加できませんでした"));
 
       setDone(data.alreadyMember ? "既にこのグループのメンバーです。" : "参加しました。");
       router.push(`/groups/${groupId}`);
       router.refresh();
     } catch (e) {
-      setError(e instanceof Error ? e.message : "参加できませんでした");
+      setError(clientErrorMessage(e, "参加できませんでした"));
       setPending(false);
     }
   }
@@ -74,7 +76,7 @@ export function InviteAccept({
         <button
           onClick={join}
           disabled={pending}
-          className="inline-flex items-center gap-2 rounded-sm bg-accent px-4 py-2.5 text-sm font-bold text-accent-ink disabled:opacity-40"
+          className={primaryButton}
         >
           {pending ? <Spinner size={14} /> : <UserPlus size={15} />}
           {groupName}に参加する

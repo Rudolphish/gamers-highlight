@@ -7,6 +7,7 @@ import { Pencil, Plus, Trash2, X } from "lucide-react";
 import { Spinner } from "@/components/ui/Spinner";
 import type { AdminGroupOption, AdminPlaySession } from "@/lib/playLogAdmin";
 import { modalOverlay, modalPanel } from "@/components/ui/modalStyles";
+import { apiErrorMessage } from "@/lib/apiError";
 
 // /admin/play-log の「修正」「削除」「記録を追加」。サーバー側の一覧から1行ぶんの値を受け取ってモーダルで直す。
 // API は /api/admin/play-sessions（管理者のみ）。
@@ -44,7 +45,7 @@ export function AdminPlaySessionActions({ session, groups }: { session: AdminPla
       const res = await fetch(`/api/admin/play-sessions/${session.id}`, { method: "DELETE" });
       if (!res.ok) {
         const body = await res.json().catch(() => null);
-        window.alert(typeof body?.error === "string" ? body.error : "削除に失敗しました");
+        window.alert(apiErrorMessage(res.status, body, "削除に失敗しました"));
         return;
       }
       router.refresh();
@@ -196,7 +197,7 @@ function PlaySessionModal({
       if (!res.ok) {
         // 理由（終了が開始より前・24時間を超える等）はAPIが文章で返すので、そのまま出す
         const body = await res.json().catch(() => null);
-        setError(typeof body?.error === "string" ? body.error : "保存に失敗しました");
+        setError(apiErrorMessage(res.status, body, "保存に失敗しました"));
         return;
       }
       onClose();

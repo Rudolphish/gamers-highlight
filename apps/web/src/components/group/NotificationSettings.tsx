@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { Bell } from "lucide-react";
 import { fieldClass } from "@/components/ui/buttonStyles";
 import { NOTIFICATION_KINDS } from "@/lib/notificationTargets";
+import { apiErrorMessage, clientErrorMessage } from "@/lib/apiError";
 
 type ChannelOption = { id: string; name: string };
 type Kind = (typeof NOTIFICATION_KINDS)[number]["kind"];
@@ -72,12 +73,12 @@ export function NotificationSettings({
       // 理由（別サーバーのチャンネル・一覧が取れない等）はAPIが文章で返すので、そのまま出す
       if (!res.ok) {
         const body = await res.json().catch(() => null);
-        throw new Error(typeof body?.error === "string" ? body.error : "更新に失敗しました");
+        throw new Error(apiErrorMessage(res.status, body, "更新に失敗しました"));
       }
       router.refresh();
     } catch (e) {
       setValues((v) => ({ ...v, [kind]: previous }));
-      setError(e instanceof Error ? e.message : "更新に失敗しました");
+      setError(clientErrorMessage(e, "更新に失敗しました"));
     }
   }
 

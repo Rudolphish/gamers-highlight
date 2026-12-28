@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Trash2, Check, X } from "lucide-react";
 import { Spinner } from "@/components/ui/Spinner";
+import { apiErrorMessage, clientErrorMessage } from "@/lib/apiError";
 
 /**
  * メディア一覧からの削除。押し間違いが致命的（ストレージの実体まで消え、元に戻せない）なので、
@@ -34,11 +35,11 @@ export function DeleteMediaButton({
       const res = await fetch(`/api/photos/${photoId}`, { method: "DELETE" });
       if (!res.ok) {
         const data = await res.json().catch(() => null);
-        throw new Error(data?.error ?? "削除に失敗しました");
+        throw new Error(apiErrorMessage(res.status, data, "削除に失敗しました"));
       }
       router.refresh();
     } catch (e) {
-      setError(e instanceof Error ? e.message : "削除に失敗しました");
+      setError(clientErrorMessage(e, "削除に失敗しました"));
       setDeleting(false);
       setConfirming(false);
     }

@@ -116,7 +116,7 @@ export default async function HomePage() {
               <Link
                 key={group.id}
                 href={`/groups/${group.id}`}
-                className="rounded-xl bg-steam-surface p-3 transition hover:border-steam-blue"
+                className="rounded-xl bg-steam-surface p-3 transition hover:ring-1 hover:ring-steam-blue"
               >
                 <p className="truncate font-display text-base font-semibold text-steam-text">
                   {group.name}

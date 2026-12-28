@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { Plus, Trash2 } from "lucide-react";
 import { Spinner } from "@/components/ui/Spinner";
 import { ghostIconButton, primaryButton } from "@/components/ui/buttonStyles";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 
 type GroupOption = { id: string; name: string; guildId: string };
 type Mapping = { id: string; guildId: string; channelId: string; gameTitle: string };
@@ -15,6 +16,7 @@ export function ChannelMappingManager({ groups }: { groups: GroupOption[] }) {
   const [channelId, setChannelId] = useState("");
   const [gameTitle, setGameTitle] = useState("");
   const [adding, setAdding] = useState(false);
+  const [confirming, setConfirming] = useState<{ id: string; name: string } | null>(null);
   const [removingId, setRemovingId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -84,6 +86,20 @@ export function ChannelMappingManager({ groups }: { groups: GroupOption[] }) {
 
   return (
     <div className="mt-6 max-w-xl">
+      {confirming && (
+        <ConfirmDialog
+          title="チャンネル連携を外しますか？"
+          message={`「${confirming.name}」の振り分けをやめます。今ある写真は残ります。`}
+          confirmLabel="外す"
+          onCancel={() => setConfirming(null)}
+          onConfirm={() => {
+            const id = confirming.id;
+            setConfirming(null);
+            removeMapping(id);
+          }}
+        />
+      )}
+
       <div>
         <label className="text-2xs text-steam-muted">対象グループ</label>
         <select
@@ -118,7 +134,7 @@ export function ChannelMappingManager({ groups }: { groups: GroupOption[] }) {
                   チャンネル {m.channelId} → {m.gameTitle}
                 </span>
                 <button
-                  onClick={() => removeMapping(m.id)}
+                  onClick={() => setConfirming({ id: m.id, name: `${m.channelId} → ${m.gameTitle}` })}
                   disabled={removingId !== null}
                   className={`${ghostIconButton} hover:text-danger`}
                   aria-label="削除"
