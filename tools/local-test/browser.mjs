@@ -5644,7 +5644,8 @@ if (block()) {
     if (!(shared.opacity < 0.9 && shared.scale < 0.99)) bad.push(`共通のボタンを押しても変わらない ${JSON.stringify(shared)}`);
     const plain = await press(page.getByRole("button", { name: "アルバム", exact: true }).first());
     if (!(plain.opacity < 0.9)) bad.push(`見出しのボタンを押しても変わらない ${JSON.stringify(plain)}`);
-    await page.getByRole("button", { name: "ゲームを追加" }).click();
+    // 一覧が空のときは、空の表示の中にも同じ名前のボタンが出る
+    await page.getByRole("button", { name: "ゲームを追加" }).first().click();
     const off = await press(page.getByRole("button", { name: "検索", exact: true }));
     if (!(off.opacity === 0.5 && off.scale === 1)) bad.push(`押せないボタンが反応している ${JSON.stringify(off)}`);
     seen.push(`共通=${shared.opacity}/${shared.scale.toFixed(2)} 見出し=${plain.opacity} 押せない=${off.opacity}/${off.scale}`);
