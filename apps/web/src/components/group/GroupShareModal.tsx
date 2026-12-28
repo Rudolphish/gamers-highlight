@@ -8,6 +8,7 @@ import { Spinner } from "@/components/ui/Spinner";
 import { fieldClass, ghostIconButton, primaryButton, secondaryButton, textButton } from "@/components/ui/buttonStyles";
 import { modalOverlay, modalPanel } from "@/components/ui/modalStyles";
 import { GroupInviteLinks } from "@/components/group/GroupInviteLinks";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 
 type Member = {
   userId: string;
@@ -39,6 +40,7 @@ export function GroupShareModal({ groupId, isOwner, members, candidates }: Group
   const [inviteRole, setInviteRole] = useState<"EDITOR" | "VIEWER">("VIEWER");
   const [inviting, setInviting] = useState(false);
   const [roleChangingUserId, setRoleChangingUserId] = useState<string | null>(null);
+  const [confirming, setConfirming] = useState<{ id: string; name: string } | null>(null);
   const [removingUserId, setRemovingUserId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -105,6 +107,20 @@ export function GroupShareModal({ groupId, isOwner, members, candidates }: Group
 
   return (
     <>
+      {confirming && (
+        <ConfirmDialog
+          title="メンバーを外しますか？"
+          message={`「${confirming.name}」をこのグループのメンバーから外します。グループの画面を開けなくなります。投稿した写真は残り、もう一度招待すれば戻せます。`}
+          confirmLabel="外す"
+          onCancel={() => setConfirming(null)}
+          onConfirm={() => {
+            const id = confirming.id;
+            setConfirming(null);
+            handleRemove(id);
+          }}
+        />
+      )}
+
       <button onClick={() => setOpen(true)} className={secondaryButton}>
         <Users size={16} aria-hidden="true" /> メンバー
       </button>
@@ -155,7 +171,7 @@ export function GroupShareModal({ groupId, isOwner, members, candidates }: Group
                         <option value="VIEWER">閲覧者</option>
                       </select>
                       <button
-                        onClick={() => handleRemove(m.userId)}
+                        onClick={() => setConfirming({ id: m.userId, name: m.name ?? "unknown" })}
                         disabled={pending}
                         className={`${textButton} text-danger hover:text-danger`}
                       >

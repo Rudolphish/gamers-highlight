@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Check, ShoppingCart } from "lucide-react";
 import { chipButton } from "@/components/ui/buttonStyles";
+import { apiErrorMessage, clientErrorMessage } from "@/lib/apiError";
 
 /** 買う必要がある人（「やりたい」を押した人）1人ぶん */
 export type PurchasePerson = { userId: string; name: string; purchased: boolean };
@@ -56,12 +57,12 @@ export function ProposalPurchases({
       });
       if (!res.ok) {
         const data = await res.json().catch(() => null);
-        throw new Error(typeof data?.error === "string" ? data.error : "変更に失敗しました");
+        throw new Error(apiErrorMessage(res.status, data, "変更に失敗しました"));
       }
       router.refresh();
     } catch (e) {
       setLocal(previous);
-      setError(e instanceof Error ? e.message : "変更に失敗しました");
+      setError(clientErrorMessage(e, "変更に失敗しました"));
     } finally {
       setPendingId(null);
     }

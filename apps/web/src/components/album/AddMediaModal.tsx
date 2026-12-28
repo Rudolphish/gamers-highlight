@@ -8,6 +8,7 @@ import { addYoutubeMedia, uploadMediaFile } from "@/lib/uploadClient";
 import { parseYoutubeUrl } from "@/lib/youtubeLink";
 import { chipButton, ghostIconButton, primaryButton, secondaryButton } from "@/components/ui/buttonStyles";
 import { modalOverlay, modalPanel } from "@/components/ui/modalStyles";
+import { clientErrorMessage } from "@/lib/apiError";
 
 // アルバム詳細の「追加」。/upload と同じことをこのアルバムに限ってやる。
 //
@@ -83,7 +84,7 @@ export function AddMediaModal({ albumId }: { albumId: string }) {
       } catch (err) {
         updateItem(i, {
           status: "error",
-          error: err instanceof Error ? err.message : "アップロードに失敗しました",
+          error: clientErrorMessage(err, "アップロードに失敗しました"),
         });
       }
     }
@@ -108,7 +109,7 @@ export function AddMediaModal({ albumId }: { albumId: string }) {
       router.refresh();
     } catch (err) {
       setYoutubeState("idle");
-      setYoutubeError(err instanceof Error ? err.message : "追加に失敗しました");
+      setYoutubeError(clientErrorMessage(err, "追加に失敗しました"));
     }
   }
 

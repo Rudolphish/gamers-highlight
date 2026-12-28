@@ -4,6 +4,8 @@ import { useEffect, useState } from "react";
 import { Plus, Trash2, CheckCircle2, Clock } from "lucide-react";
 import { Spinner } from "@/components/ui/Spinner";
 import { ghostIconButton, primaryButton } from "@/components/ui/buttonStyles";
+import { apiErrorMessage, clientErrorMessage } from "@/lib/apiError";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 
 type Entry = {
   id: string;
@@ -23,6 +25,7 @@ export function AllowlistManager() {
   const [email, setEmail] = useState("");
   const [note, setNote] = useState("");
   const [saving, setSaving] = useState(false);
+  const [confirming, setConfirming] = useState<{ id: string; name: string } | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -34,7 +37,7 @@ export function AllowlistManager() {
       const data = await res.json();
       setEntries(data.entries ?? []);
     } catch (e) {
-      setError(e instanceof Error ? e.message : "許可リストの取得に失敗しました");
+      setError(clientErrorMessage(e, "許可リストの取得に失敗しました"));
     } finally {
       setLoading(false);
     }
@@ -56,13 +59,13 @@ export function AllowlistManager() {
         body: JSON.stringify({ discordUserId, email, note }),
       });
       const data = await res.json().catch(() => null);
-      if (!res.ok) throw new Error(data?.error ?? "追加に失敗しました");
+      if (!res.ok) throw new Error(apiErrorMessage(res.status, data, "追加に失敗しました"));
       setDiscordUserId("");
       setEmail("");
       setNote("");
       await load();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "追加に失敗しました");
+      setError(clientErrorMessage(err, "追加に失敗しました"));
     } finally {
       setSaving(false);
     }
@@ -75,10 +78,10 @@ export function AllowlistManager() {
     try {
       const res = await fetch(`/api/allowlist/${id}`, { method: "DELETE" });
       const data = await res.json().catch(() => null);
-      if (!res.ok) throw new Error(data?.error ?? "削除に失敗しました");
+      if (!res.ok) throw new Error(apiErrorMessage(res.status, data, "削除に失敗しました"));
       setEntries((prev) => prev.filter((entry) => entry.id !== id));
     } catch (err) {
-      setError(err instanceof Error ? err.message : "削除に失敗しました");
+      setError(clientErrorMessage(err, "削除に失敗しました"));
     } finally {
       setDeletingId(null);
     }
@@ -86,6 +89,20 @@ export function AllowlistManager() {
 
   return (
     <div className="mt-6 max-w-2xl">
+      {confirming && (
+        <ConfirmDialog
+          title="許可リストから外しますか？"
+          message={`「${confirming.name}」はこのアプリにログインできなくなります（いま使っている場合も1時間以内に止まります）。投稿した写真は残ります。`}
+          confirmLabel="外す"
+          onCancel={() => setConfirming(null)}
+          onConfirm={() => {
+            const id = confirming.id;
+            setConfirming(null);
+            remove(id);
+          }}
+        />
+      )}
+
       <form
         onSubmit={add}
         className="flex flex-col gap-3 rounded-xl bg-steam-surface p-4"
@@ -172,7 +189,7 @@ export function AllowlistManager() {
                 )}
 
                 <button
-                  onClick={() => remove(entry.id)}
+                  onClick={() => setConfirming({ id: entry.id, name: entry.note || entry.email || entry.discordUserId || "この人" })}
                   disabled={deletingId === entry.id}
                   aria-label="許可リストから外す"
                   className={`${ghostIconButton} hover:text-danger`}

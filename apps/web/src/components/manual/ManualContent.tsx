@@ -4,7 +4,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { MEDIA_LIMIT_LABELS } from "@/lib/media-limits";
 import { ChevronDown, ExternalLink } from "lucide-react";
-import { chipButton } from "@/components/ui/buttonStyles";
+import { chipButton, primaryButton } from "@/components/ui/buttonStyles";
 
 // トピックの分類（2026-10-21 ユーザー判断。トピックが22まで増えて、どこに何があるか分からなくなった）。
 // **分類はこの配列の順**に並べる。分類の中は `order` の順（読む順。書いた順のままだと「はじめに」が招待から始まった）で、
@@ -49,7 +49,7 @@ export function ManualContent({ inviteUrl, isAdmin = false }: { inviteUrl: strin
                 href={inviteUrl}
                 target="_blank"
                 rel="noreferrer"
-                className="mt-2 inline-flex items-center gap-1.5 rounded-sm bg-accent px-3 py-2 text-xs font-bold text-accent-ink"
+                className={`${primaryButton} mt-2`}
               >
                 <ExternalLink size={13} /> Botを招待する
               </a>

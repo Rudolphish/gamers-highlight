@@ -4,6 +4,8 @@ import { useEffect, useState } from "react";
 import { Link2, Copy, Check, Trash2 } from "lucide-react";
 import { Spinner } from "@/components/ui/Spinner";
 import { fieldClass, ghostIconButton, secondaryButton } from "@/components/ui/buttonStyles";
+import { apiErrorMessage, clientErrorMessage } from "@/lib/apiError";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 
 type InviteUse = { id: string; usedAt: string; user: { name: string | null; email: string | null } };
 
@@ -43,6 +45,7 @@ export function GroupInviteLinks({ groupId }: { groupId: string }) {
   const [expiresInHours, setExpiresInHours] = useState(72);
   const [maxUses, setMaxUses] = useState(1);
   const [creating, setCreating] = useState(false);
+  const [confirming, setConfirming] = useState<{ id: string } | null>(null);
   const [revokingId, setRevokingId] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -55,7 +58,7 @@ export function GroupInviteLinks({ groupId }: { groupId: string }) {
       if (!res.ok) throw new Error("招待リンクの取得に失敗しました");
       setInvites((await res.json()).invites ?? []);
     } catch (e) {
-      setError(e instanceof Error ? e.message : "招待リンクの取得に失敗しました");
+      setError(clientErrorMessage(e, "招待リンクの取得に失敗しました"));
     } finally {
       setLoading(false);
     }
@@ -77,10 +80,10 @@ export function GroupInviteLinks({ groupId }: { groupId: string }) {
         body: JSON.stringify({ role, expiresInHours, maxUses }),
       });
       const data = await res.json().catch(() => null);
-      if (!res.ok) throw new Error(data?.error ?? "発行に失敗しました");
+      if (!res.ok) throw new Error(apiErrorMessage(res.status, data, "発行に失敗しました"));
       await load();
     } catch (e) {
-      setError(e instanceof Error ? e.message : "発行に失敗しました");
+      setError(clientErrorMessage(e, "発行に失敗しました"));
     } finally {
       setCreating(false);
     }
@@ -105,7 +108,7 @@ export function GroupInviteLinks({ groupId }: { groupId: string }) {
       );
       await load();
     } catch (e) {
-      setError(e instanceof Error ? e.message : "取り消しに失敗しました");
+      setError(clientErrorMessage(e, "取り消しに失敗しました"));
     } finally {
       setRevokingId(null);
     }
@@ -124,6 +127,20 @@ export function GroupInviteLinks({ groupId }: { groupId: string }) {
 
   return (
     <div className="mt-4 border-t border-steam-border pt-4">
+      {confirming && (
+        <ConfirmDialog
+          title="招待リンクを取り消しますか？"
+          message={"このリンクは使えなくなり、元に戻せません。リンクからログインして、まだグループに加入していない人は、ログインもできなくなります。"}
+          confirmLabel="取り消す"
+          onCancel={() => setConfirming(null)}
+          onConfirm={() => {
+            const id = confirming.id;
+            setConfirming(null);
+            revoke(id);
+          }}
+        />
+      )}
+
       <h3 className="flex items-center gap-1.5 text-sm font-bold text-steam-text">
         <Link2 size={12} /> 招待リンク
       </h3>
@@ -217,7 +234,7 @@ export function GroupInviteLinks({ groupId }: { groupId: string }) {
                     )}
                     {!i.revokedAt && (
                       <button
-                        onClick={() => revoke(i.id)}
+                        onClick={() => setConfirming({ id: i.id })}
                         disabled={revokingId === i.id}
                         title="このリンクを取り消す"
                         aria-label="このリンクを取り消す"

@@ -7,7 +7,9 @@ export const BUTTON_HEIGHT = "h-11 md:h-9";
 // 正方形のアイコンだけのボタン（歯車・ゴミ箱など）
 export const ICON_BUTTON_SIZE = "h-11 w-11 md:h-9 md:w-9";
 
-const BASE = "inline-flex flex-shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-full text-sm transition disabled:opacity-50";
+// 押している間は少し縮める（2026-12-28）。Tailwind の土台がスマホ標準のタップの光を消しているので、これが無いと押せたか分からない。
+// `active:duration-0` は、短いタップでも見えるように縮むときだけ即座にするため（戻りはなめらかなまま）。薄くなる方は globals.css にある
+const BASE = "inline-flex flex-shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-full text-sm transition active:scale-95 active:duration-0 disabled:opacity-50 disabled:active:scale-100";
 
 /** 目立たせる操作（写真を投稿・追加する）。青は1画面に1〜2個まで */
 export const primaryButton = `${BASE} ${BUTTON_HEIGHT} bg-accent px-4 font-bold text-accent-ink hover:brightness-110`;

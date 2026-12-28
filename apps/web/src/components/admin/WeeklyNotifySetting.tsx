@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Bell, Check, Send } from "lucide-react";
 import { Spinner } from "@/components/ui/Spinner";
+import { apiErrorMessage, clientErrorMessage } from "@/lib/apiError";
 
 /**
  * 週次まとめの投稿先チャンネルの設定と、手動送信。
@@ -47,11 +48,11 @@ export function WeeklyNotifySetting({
         body: JSON.stringify({ channelId: draft }),
       });
       const data = await res.json().catch(() => null);
-      if (!res.ok) throw new Error(data?.error ?? "保存に失敗しました");
+      if (!res.ok) throw new Error(apiErrorMessage(res.status, data, "保存に失敗しました"));
       setMessage(draft.trim() ? "保存しました。" : "通知を止めました。");
       router.refresh();
     } catch (e) {
-      setError(e instanceof Error ? e.message : "保存に失敗しました");
+      setError(clientErrorMessage(e, "保存に失敗しました"));
     } finally {
       setSaving(false);
     }
@@ -69,14 +70,14 @@ export function WeeklyNotifySetting({
         body: JSON.stringify({ week }),
       });
       const data = await res.json().catch(() => null);
-      if (!res.ok) throw new Error(data?.error ?? "送信に失敗しました");
+      if (!res.ok) throw new Error(apiErrorMessage(res.status, data, "送信に失敗しました"));
       setMessage(
         data?.posted > 0
           ? `${data.posted}件のグループぶんを投稿しました。Discordを確認してください。`
           : (data?.note ?? "送信しませんでした。")
       );
     } catch (e) {
-      setError(e instanceof Error ? e.message : "送信に失敗しました");
+      setError(clientErrorMessage(e, "送信に失敗しました"));
     } finally {
       setSending(false);
     }

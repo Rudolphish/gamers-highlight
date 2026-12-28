@@ -1,6 +1,7 @@
 "use client";
 
 import { extractFirstFrame, readVideoDuration } from "@/lib/video-thumbnail";
+import { statusMessage } from "@/lib/apiError";
 import { MAX_VIDEO_DURATION_SECONDS, MEDIA_LIMIT_LABELS } from "@/lib/media-limits";
 
 // ブラウザから写真・動画・YouTubeのリンクを投稿する手順。
@@ -65,7 +66,7 @@ export async function uploadToStorage(
   });
   if (!res.ok) {
     const detail = (await res.text().catch(() => "")).slice(0, 200);
-    throw new Error(`署名の取得に失敗しました（${res.status}）${detail ? `: ${detail}` : ""}`);
+    throw new Error(statusMessage(res.status) ?? `署名の取得に失敗しました（${res.status}）${detail ? `: ${detail}` : ""}`);
   }
   const { upload, publicUrl } = await res.json();
   await putFileToStorage(upload, file);
@@ -80,7 +81,7 @@ export async function createPhotoRecord(body: Record<string, unknown>) {
   });
   if (!res.ok) {
     const detail = (await res.text().catch(() => "")).slice(0, 200);
-    throw new Error(`投稿の保存に失敗しました（${res.status}）${detail ? `: ${detail}` : ""}`);
+    throw new Error(statusMessage(res.status) ?? `投稿の保存に失敗しました（${res.status}）${detail ? `: ${detail}` : ""}`);
   }
   return (await res.json()).photo;
 }

@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { Hash, X, Plus } from "lucide-react";
 import { Spinner } from "@/components/ui/Spinner";
 import { fieldClass, ghostIconButton, secondaryButton } from "@/components/ui/buttonStyles";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 
 // アルバムに紐付くハッシュタグ（別名）の一覧・追加・削除UI。
 // 「#eldenring」「#elden_ring」のような表記ゆれを、同じアルバムに複数タグとして
@@ -28,6 +29,7 @@ export function AlbumTagManager({ albumId, initialTags }: AlbumTagManagerProps) 
   const [tags, setTags] = useState(initialTags);
   const [draft, setDraft] = useState("");
   const [adding, setAdding] = useState(false);
+  const [confirming, setConfirming] = useState<{ id: string; tag: string } | null>(null);
   const [removingTagId, setRemovingTagId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -72,6 +74,20 @@ export function AlbumTagManager({ albumId, initialTags }: AlbumTagManagerProps) 
 
   return (
     <div className="rounded-xl bg-steam-surface p-4">
+      {confirming && (
+        <ConfirmDialog
+          title="タグを外しますか？"
+          message={`「#${confirming.tag}」を外すと、このタグを付けた Discord の投稿がこのアルバムに入らなくなります。今ある写真は残ります。`}
+          confirmLabel="外す"
+          onCancel={() => setConfirming(null)}
+          onConfirm={() => {
+            const id = confirming.id;
+            setConfirming(null);
+            removeTag(id);
+          }}
+        />
+      )}
+
       <h2 className="text-base font-bold text-steam-text">タグ（ハッシュタグ別名）</h2>
       <p className="mt-1 text-sm text-steam-muted">
         Discordでこのアルバムに投稿する際のハッシュタグを複数登録できます。
@@ -88,7 +104,7 @@ export function AlbumTagManager({ albumId, initialTags }: AlbumTagManagerProps) 
             <Hash size={14} className="text-steam-blue" aria-hidden="true" />
             {t.tag}
             <button
-              onClick={() => removeTag(t.id)}
+              onClick={() => setConfirming({ id: t.id, tag: t.tag })}
               disabled={pending}
               className={`${ghostIconButton} hover:text-danger`}
               aria-label={`${t.tag}を削除`}

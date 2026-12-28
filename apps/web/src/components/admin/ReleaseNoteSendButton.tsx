@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { Send } from "lucide-react";
 import { Spinner } from "@/components/ui/Spinner";
 import { primaryButton } from "@/components/ui/buttonStyles";
+import { apiErrorMessage, clientErrorMessage } from "@/lib/apiError";
 
 /**
  * パッチノートを、まだ送っていないグループへ送るボタン（/admin/release-notes）。
@@ -28,13 +29,13 @@ export function ReleaseNoteSendButton({ version, pending }: { version: string; p
         body: JSON.stringify({ version }),
       });
       const data = await res.json().catch(() => null);
-      if (!res.ok) throw new Error(typeof data?.error === "string" ? data.error : "送信に失敗しました");
+      if (!res.ok) throw new Error(apiErrorMessage(res.status, data, "送信に失敗しました"));
       const parts = [`${data.sent}件のグループへ送りました`];
       if (data.failed > 0) parts.push(`${data.failed}件は送れませんでした（もう一度押すと、そこだけ送り直します）`);
       setMessage(`${parts.join("。")}。`);
       router.refresh();
     } catch (e) {
-      setError(e instanceof Error ? e.message : "送信に失敗しました");
+      setError(clientErrorMessage(e, "送信に失敗しました"));
     } finally {
       setSending(false);
     }

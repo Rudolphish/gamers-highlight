@@ -8,6 +8,7 @@ import { addYoutubeMedia, uploadMediaFile } from "@/lib/uploadClient";
 import { parseYoutubeUrl } from "@/lib/youtubeLink";
 import { parseSteamScreenshotName } from "@/lib/steamScreenshot";
 import { primaryButton, secondaryButton } from "@/components/ui/buttonStyles";
+import { clientErrorMessage } from "@/lib/apiError";
 
 // アップロード画面：画像 or 動画クリップ（上限は lib/media-limits.ts）を複数まとめてアップロード可能。
 //
@@ -197,7 +198,7 @@ export default function UploadPage() {
       } catch (err) {
         updateItem(i, {
           status: "error",
-          error: err instanceof Error ? err.message : "アップロードに失敗しました",
+          error: clientErrorMessage(err, "アップロードに失敗しました"),
         });
       }
     }
@@ -222,7 +223,7 @@ export default function UploadPage() {
       router.refresh();
     } catch (err) {
       setYoutubeState("idle");
-      setYoutubeError(err instanceof Error ? err.message : "追加に失敗しました");
+      setYoutubeError(clientErrorMessage(err, "追加に失敗しました"));
     }
   }
 

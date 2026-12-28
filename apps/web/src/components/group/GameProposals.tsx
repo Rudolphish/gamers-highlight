@@ -7,7 +7,7 @@ import Image from "next/image";
 import { Bookmark, Plus, X, Search, ThumbsUp, Meh, Minus, Trash2 } from "lucide-react";
 import { Spinner } from "@/components/ui/Spinner";
 import { PROPOSAL_REACTION_LABELS } from "@/lib/gameLabels";
-import { addButton, chipButton, dangerIconButton, fieldClass, ghostIconButton, secondaryButton } from "@/components/ui/buttonStyles";
+import { addButton, chipButton, dangerIconButton, fieldClass, ghostIconButton, secondaryButton, primaryButton } from "@/components/ui/buttonStyles";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { modalOverlay, modalPanel } from "@/components/ui/modalStyles";
 import { CollapsibleSection } from "@/components/ui/CollapsibleSection";
@@ -16,6 +16,7 @@ import type { WishlistPrice } from "@/lib/wishlistPrice";
 import { PriceLine } from "./WishlistPriceLine";
 import { AgreedProposals, type AgreedProposal } from "./AgreedProposals";
 import { EmptyState } from "@/components/ui/EmptyState";
+import { apiErrorMessage, clientErrorMessage } from "@/lib/apiError";
 
 type ReactionType = "LIKE" | "MAYBE" | "PASS";
 
@@ -165,12 +166,12 @@ export function GameProposals({
       });
       if (!res.ok) {
         const data = await res.json().catch(() => null);
-        throw new Error(data?.error ?? "提案に失敗しました");
+        throw new Error(apiErrorMessage(res.status, data, "提案に失敗しました"));
       }
       router.refresh();
     } catch (e) {
       setLocalProposals(previous);
-      setError(e instanceof Error ? e.message : "提案に失敗しました");
+      setError(clientErrorMessage(e, "提案に失敗しました"));
     }
   }
 
@@ -467,9 +468,9 @@ export function GameProposals({
               <button
                 onClick={handleSearch}
                 disabled={searching || !query.trim()}
-                className="flex flex-shrink-0 items-center gap-1 rounded-sm bg-accent px-3 py-2 text-xs font-bold text-accent-ink disabled:opacity-40"
+                className={primaryButton}
               >
-                {searching ? <Spinner size={12} /> : <Search size={12} />}
+                {searching ? <Spinner size={16} /> : <Search size={16} aria-hidden="true" />}
                 検索
               </button>
             </div>
@@ -479,7 +480,7 @@ export function GameProposals({
                 <button
                   key={r.appId}
                   onClick={() => propose(r)}
-                  className="flex items-center gap-3 rounded-lg bg-steam-panel p-2 text-left transition hover:border-steam-blue"
+                  className="flex items-center gap-3 rounded-lg bg-steam-panel p-2 text-left transition hover:ring-1 hover:ring-inset hover:ring-steam-blue"
                 >
                   <Image
                     src={r.thumbnail}

@@ -15,6 +15,7 @@ import {
   primaryButton,
   secondaryButton,
 } from "@/components/ui/buttonStyles";
+import { apiErrorMessage } from "@/lib/apiError";
 
 /** `lib/groupNotes.ts` の `NOTE_MAX_LENGTH` と同じ値（サーバーの部品を読み込まないよう写しを持つ。判定はAPIが正本） */
 const MAX_LENGTH = 200;
@@ -71,7 +72,7 @@ export function GroupNotes({
       });
       if (!res.ok) {
         const data = await res.json().catch(() => null);
-        setError(typeof data?.error === "string" ? data.error : "保存できませんでした");
+        setError(apiErrorMessage(res.status, data, "保存できませんでした"));
         return false;
       }
       router.refresh();

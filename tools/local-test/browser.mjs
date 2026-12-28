@@ -5525,6 +5525,209 @@ if (block()) {
   }
 }
 
+// B165: 取り消せない操作は、押しただけでは実行されない（2026-12-28。ゲームのゴミ箱だけでなく、メンバー・招待リンク・許可リスト・
+// タグ・チャンネル連携も確認なしだった）。7か所それぞれで「押す → 確認が出る・通信は0回 → やめる → 0回 → もう一度押して確定 → 狙った宛先に1回」。
+// **DELETE は手前で止めて偽の応答を返す**（seed のメンバーや許可リストを本当に消すと後のテストが壊れる。消す処理そのものは flows が見ている）
+if (block()) {
+  const bad = [];
+  const seen = [];
+  const page = await context.newPage();
+  const made = [];
+  const deletes = [];
+  try {
+    await page.goto(`${BASE}/`, { waitUntil: "domcontentloaded" });
+    const post = async (url, data) => {
+      const res = await context.request.post(`${BASE}${url}`, { data });
+      if (!res.ok()) throw new Error(`準備の ${url} が ${res.status()}`);
+      return res.json();
+    };
+    const stamp = Date.now() % 1000000;
+    const tag = (await post(`/api/albums/${ids.albumId}/tags`, { tag: `b165tag${stamp}`, guildId: "default" })).tag;
+    made.push(`/api/albums/${ids.albumId}/tags/${tag.id}`);
+    const mapping = (await post("/api/discord/channel-mappings", { guildId: "900000000000000001", channelId: `9000000000${String(stamp).padStart(8, "0")}`, gameTitle: "B165" })).mapping;
+    made.push(`/api/discord/channel-mappings/${mapping.id}`);
+    const note = `B165-${stamp}`;
+    await post("/api/allowlist", { email: `b165-${stamp}@example.com`, note });
+    const entry = (await (await context.request.get(`${BASE}/api/allowlist`)).json()).entries.find((e) => e.note === note);
+    made.push(`/api/allowlist/${entry.id}`);
+    await post(`/api/groups/${ids.groupId}/invites`, { role: "VIEWER", expiresInHours: 24, maxUses: 1 });
+    const game = (await (await context.request.get(`${BASE}/api/groups/${ids.groupId}/games`)).json()).games.find((g) => g.id === ids.gameId);
+
+    await page.route("**/api/**", (route) => {
+      if (route.request().method() !== "DELETE") return route.continue();
+      deletes.push(new URL(route.request().url()).pathname);
+      return route.fulfill({ json: { ok: true } });
+    });
+    const group = `/groups/${ids.groupId}`;
+    const memberRow = () => page.locator("li", { hasText: "一般メンバー" }).getByRole("button", { name: "削除", exact: true });
+    const openMembers = () => page.getByRole("button", { name: "メンバー", exact: true }).click();
+    const cases = [
+      { name: "ゲーム", url: `${group}?tab=games`, button: () => page.getByTestId("game-card").filter({ has: page.locator(`a[href="${group}/games/${ids.gameId}"]`) }).getByRole("button", { name: "削除", exact: true }),
+        prepare: () => page.getByRole("button", { name: "すべて", exact: true }).click(), text: game.title, ok: "リストから外す", target: `/api/groups/${ids.groupId}/games/${ids.gameId}` },
+      { name: "グループのメンバー", url: group, prepare: openMembers, button: memberRow, text: "一般メンバー", ok: "外す", target: `/api/groups/${ids.groupId}/members/${ids.memberId}` },
+      { name: "アルバムのメンバー", url: `/albums/${ids.albumId}`, prepare: openMembers, button: memberRow, text: "一般メンバー", ok: "外す", target: `/api/albums/${ids.albumId}/members/${ids.memberId}` },
+      { name: "招待リンク", url: group, prepare: openMembers, button: () => page.getByRole("button", { name: "このリンクを取り消す" }).first(), text: "元に戻せません", ok: "取り消す", target: `/api/groups/${ids.groupId}/invites/` },
+      { name: "許可リスト", url: "/settings/allowlist", button: () => page.locator("li", { hasText: note }).getByRole("button", { name: "許可リストから外す" }), text: note, ok: "外す", target: `/api/allowlist/${entry.id}` },
+      { name: "タグ", url: `/albums/${ids.albumId}`, button: () => page.getByRole("button", { name: `${tag.tag}を削除` }), text: `#${tag.tag}`, ok: "外す", target: `/api/albums/${ids.albumId}/tags/${tag.id}` },
+      { name: "チャンネル連携", url: "/settings/channel-mapping", button: () => page.locator("li", { hasText: mapping.channelId }).getByRole("button", { name: "削除", exact: true }), text: mapping.channelId, ok: "外す", target: `/api/discord/channel-mappings/${mapping.id}` },
+    ];
+    for (const c of cases) {
+      deletes.length = 0;
+      const dialog = page.getByRole("alertdialog");
+      try {
+        await gotoSettled(page, `${BASE}${c.url}`);
+        await c.prepare?.();
+        await c.button().click({ timeout: 10000 });
+        await dialog.waitFor({ timeout: 5000 });
+        if (!((await dialog.textContent()) ?? "").includes(c.text)) bad.push(`${c.name}: 確認に「${c.text}」が出ていない`);
+        await dialog.getByRole("button", { name: "やめる", exact: true }).click();
+        await dialog.waitFor({ state: "detached", timeout: 5000 });
+        await page.waitForTimeout(200);
+        if (deletes.length) bad.push(`${c.name}: 確定する前に送っている`);
+        await c.button().click();
+        await dialog.getByRole("button", { name: c.ok, exact: true }).click();
+        await dialog.waitFor({ state: "detached", timeout: 5000 });
+        await page.waitForTimeout(200);
+        if (deletes.length !== 1 || !deletes[0].startsWith(c.target)) bad.push(`${c.name}: 確定で送った先が ${JSON.stringify(deletes)}`);
+        seen.push(c.name);
+      } catch (e) {
+        bad.push(`${c.name}: ${deletes.length ? "確認なしで送った" : "中断"}（${String(e.message ?? e).split("\n")[0].slice(0, 80)}）`);
+      }
+    }
+    rows.push({
+      id: "B165",
+      item: "取り消せない操作（ゲーム・グループとアルバムのメンバー・招待リンク・許可リスト・タグ・チャンネル連携）は、押すと確認が出て、「やめる」では何も送らず、確定で狙った宛先に1回だけ送る",
+      expected: "崩れ 0件（7か所）",
+      actual: `${bad.length ? bad.join(" / ") : "崩れなし"}（${seen.join("・")}）`,
+      ok: bad.length === 0 && seen.length === 7,
+      note: "",
+    });
+  } catch (e) {
+    rows.push({ id: "B165", item: "取り消せない操作の確認", expected: "-", actual: "未確認", ok: false, note: `途中で中断: ${String(e.message ?? e).slice(0, 120)}` });
+  } finally {
+    // context.request は page.route を通らないので、ここは本当に消える
+    for (const url of made) await context.request.delete(`${BASE}${url}`).catch(() => {});
+    const invites = await context.request.get(`${BASE}/api/groups/${ids.groupId}/invites`).then((r) => r.json()).catch(() => null);
+    const mine = (invites?.invites ?? []).find((i) => i.id !== ids.inviteId && !i.revokedAt && i.usedCount === 0 && i.maxUses === 1 && Date.now() - new Date(i.createdAt).getTime() < 120000);
+    if (mine) await context.request.delete(`${BASE}/api/groups/${ids.groupId}/invites/${mine.id}`).catch(() => {});
+    await page.close();
+  }
+}
+
+// B166: 押している間の見た目と、カーソルを乗せたときの枠（2026-12-28）。
+// 押下はマウスを押したまま実際の計算値を測る（共通のボタンは縮んで薄くなる・それ以外のボタンとリンクは薄くなる・押せないボタンは変わらない）。
+// 枠は、枠線の無いカードに hover:border-… と書いてあって何も出ていなかった。色のついた影（ring）が本当に付くかを見る
+// B167: 失敗の理由に英語が出ない。403・401・圏外で、次にどうするかの文が出る
+if (block()) {
+  const bad = [];
+  const seen = [];
+  let videoId = null;
+  const page = await browser.newContext({ viewport: { width: 1280, height: 900 }, storageState: await context.storageState() }).then((c) => c.newPage());
+  const look = (loc) => loc.evaluate((el) => {
+    const s = getComputedStyle(el);
+    return { opacity: Number(s.opacity), scale: new DOMMatrix(s.transform).a, shadow: s.boxShadow };
+  });
+  /** 押したまま測って、要素の外で離す（クリックにしない） */
+  const press = async (loc) => {
+    await loc.scrollIntoViewIfNeeded();
+    await loc.hover({ force: true });
+    await page.mouse.down();
+    await page.waitForTimeout(250);
+    const r = await look(loc);
+    await page.mouse.move(1, 1);
+    await page.mouse.up();
+    return r;
+  };
+  try {
+    await gotoSettled(page, `${BASE}/groups/${ids.groupId}`);
+    const shared = await press(page.getByRole("button", { name: "メンバー", exact: true }));
+    if (!(shared.opacity < 0.9 && shared.scale < 0.99)) bad.push(`共通のボタンを押しても変わらない ${JSON.stringify(shared)}`);
+    const plain = await press(page.getByRole("button", { name: "アルバム", exact: true }).first());
+    if (!(plain.opacity < 0.9)) bad.push(`見出しのボタンを押しても変わらない ${JSON.stringify(plain)}`);
+    // 一覧が空のときは、空の表示の中にも同じ名前のボタンが出る
+    await page.getByRole("button", { name: "ゲームを追加" }).first().click();
+    const off = await press(page.getByRole("button", { name: "検索", exact: true }));
+    if (!(off.opacity === 0.5 && off.scale === 1)) bad.push(`押せないボタンが反応している ${JSON.stringify(off)}`);
+    seen.push(`共通=${shared.opacity}/${shared.scale.toFixed(2)} 見出し=${plain.opacity} 押せない=${off.opacity}/${off.scale}`);
+
+    const accent = await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--accent").trim().split(/\s+/).join(", "));
+    for (const [name, url, find] of [
+      ["ホームのグループ", "/", () => page.locator(`main a.rounded-xl[href="/groups/${ids.groupId}"]`)],
+      ["グループ一覧", "/groups", () => page.locator(`main a.rounded-xl[href="/groups/${ids.groupId}"]`)],
+      ["アルバムのカード", "/albums", () => page.locator("main .group.rounded-xl").first()],
+      ["ゲームのカード", `/groups/${ids.groupId}`, () => page.getByTestId("game-card").first()],
+    ]) {
+      await gotoSettled(page, `${BASE}${url}`);
+      if (name === "ゲームのカード") await page.getByRole("button", { name: "すべて", exact: true }).click();
+      const el = find();
+      await el.scrollIntoViewIfNeeded();
+      await page.mouse.move(1, 1);
+      const ring = (s) => s.includes(`rgb(${accent}) 0px 0px 0px 1px`);
+      const before = ring((await look(el)).shadow);
+      await el.hover();
+      await page.waitForTimeout(250);
+      const after = ring((await look(el)).shadow);
+      if (before || !after) bad.push(`${name}: 枠が 乗せる前=${before} 乗せた後=${after}`);
+    }
+    const linkPress = await press(page.locator(`main a[href="/groups/${ids.groupId}/games/${ids.gameId}"]`).first());
+    if (!(linkPress.opacity < 0.9)) bad.push(`カードのリンクを押しても変わらない ${JSON.stringify(linkPress)}`);
+
+    // 動画の長さの札（青地の文字）。seed の動画は前のスイートが消していることがあるので自分で作る
+    const made = await context.request.post(`${BASE}/api/photos`, {
+      data: { contentType: "video/mp4", mediaUrl: "http://127.0.0.1:9100/gh-local/photos/b166.mp4", thumbnailUrl: "http://127.0.0.1:9100/gh-local/photos/b166.png", sizeBytes: 1000, durationSeconds: 83, albumId: ids.albumId },
+    });
+    if (!made.ok()) throw new Error(`動画を作れなかった（${made.status()}）`);
+    videoId = (await made.json()).photo.id;
+    await gotoSettled(page, `${BASE}/albums/${ids.albumId}`);
+    const ratio = await page.locator("main span.bg-accent", { hasText: /^\s*83s$/ }).first().evaluate((el) => {
+      const lum = (c) => c.match(/[\d.]+/g).slice(0, 3).map((v) => v / 255).map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)).reduce((a, v, i) => a + v * [0.2126, 0.7152, 0.0722][i], 0);
+      const s = getComputedStyle(el);
+      const [a, b] = [lum(s.color), lum(s.backgroundColor)].sort((x, y) => y - x);
+      return (a + 0.05) / (b + 0.05);
+    });
+    seen.push(`動画の長さ=${ratio.toFixed(1)}:1`);
+    if (ratio < 4.5) bad.push(`動画の長さの札が ${ratio.toFixed(1)}:1`);
+    rows.push({
+      id: "B166",
+      item: "押している間はボタン・リンクの見た目が変わり（押せないボタンは変わらない）、カードにカーソルを乗せるとテーマの色の枠が出て、動画の長さの札は4.5:1以上",
+      expected: "崩れ 0件",
+      actual: `${bad.length ? bad.join(" / ") : "崩れなし"}（${seen.join(" ／ ")}）`,
+      ok: bad.length === 0,
+      note: "",
+    });
+  } catch (e) {
+    rows.push({ id: "B166", item: "押している間の見た目とカードの枠", expected: "-", actual: "未確認", ok: false, note: `途中で中断: ${String(e.message ?? e).slice(0, 120)}` });
+  } finally {
+    if (videoId) await context.request.delete(`${BASE}/api/photos/${videoId}`).catch(() => {});
+  }
+
+  const wrong = [];
+  const shown = [];
+  try {
+    await gotoSettled(page, `${BASE}/settings/allowlist`);
+    let mode = 403;
+    await page.route("**/api/allowlist", (route) => {
+      if (route.request().method() !== "POST") return route.continue();
+      if (mode === 0) return route.abort("internetdisconnected");
+      return route.fulfill({ status: mode, json: { error: mode === 401 ? "unauthorized" : mode === 403 ? "forbidden" : { fieldErrors: {} } } });
+    });
+    for (const [m, want] of [[403, "この操作をする権限がありません"], [401, "ログインが切れています"], [0, "通信できませんでした"], [400, "追加に失敗しました"]]) {
+      mode = m;
+      await page.getByPlaceholder("friend@example.com").fill("b167@example.com");
+      await page.getByRole("button", { name: "許可リストに追加" }).click();
+      await page.waitForFunction((w) => document.querySelector("p.text-danger")?.textContent?.includes(w), want, { timeout: 5000 }).catch(() => {});
+      const text = (await page.locator("p.text-danger").first().textContent({ timeout: 2000 }).catch(() => "")) ?? "";
+      shown.push(`${m || "圏外"}=${text}`);
+      if (!text.includes(want) || /[a-z]{4,}|\[object/i.test(text)) wrong.push(`${m || "圏外"}: 「${text}」`);
+    }
+    rows.push({ id: "B167", item: "操作に失敗したとき、権限なし・ログイン切れ・圏外・入力の誤りのどれでも、英語ではなく日本語の理由が出る", expected: "崩れ 0件", actual: wrong.length ? wrong.join(" / ") : `崩れなし（${shown.join(" ／ ")}）`, ok: wrong.length === 0, note: "" });
+  } catch (e) {
+    rows.push({ id: "B167", item: "失敗の理由の文", expected: "-", actual: "未確認", ok: false, note: `途中で中断: ${String(e.message ?? e).slice(0, 120)}` });
+  } finally {
+    await page.context().close();
+  }
+}
+
 await browser.close();
 block.done();
 if (FILTERED) {

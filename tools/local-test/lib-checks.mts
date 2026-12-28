@@ -890,5 +890,28 @@ const check = (id: string, item: string, ok: boolean, detail: unknown = "") =>
   );
 }
 
+// ── 操作に失敗したときに画面へ出す文（2026-12-28。lib/apiError.ts） ──
+{
+  const { apiErrorMessage, clientErrorMessage } = await import("../../apps/web/src/lib/apiError");
+  const F = "追加に失敗しました";
+  const got = [
+    [apiErrorMessage(409, { error: "このゲームは既にリストに追加されています" }, F), "このゲームは既にリストに追加されています"],
+    [apiErrorMessage(403, { error: "他の人の分はグループのオーナーだけが変えられます" }, F), "他の人の分はグループのオーナーだけが変えられます"],
+    [apiErrorMessage(403, { error: "forbidden" }, F), "この操作をする権限がありません。グループのオーナーに確認してください。"],
+    [apiErrorMessage(401, { error: "unauthorized" }, F), "ログインが切れています。ページを開き直して、もう一度ログインしてください。"],
+    [apiErrorMessage(404, { error: "not found" }, F), F],
+    [apiErrorMessage(400, { error: { fieldErrors: {} } }, F), F],
+    [apiErrorMessage(500, null, F), F],
+    [clientErrorMessage(new Error("動画が長すぎます"), F), "動画が長すぎます"],
+    ...["Failed to fetch", "Load failed", "NetworkError when attempting to fetch resource."].map((m) => [
+      clientErrorMessage(new TypeError(m), F), "通信できませんでした。電波の良い場所で、もう一度試してください。",
+    ]),
+    [clientErrorMessage(new TypeError("x is not a function"), F), F],
+    [clientErrorMessage("forbidden", F), F],
+  ];
+  const wrong = got.filter(([a, b]) => a !== b);
+  check("F369", "操作に失敗したときの文は、API の日本語の理由はそのまま、英語や検査の中身は出さずに、権限・ログイン切れ・圏外で次の一手が分かる文にする", wrong.length === 0, wrong);
+}
+
 await db.$disconnect();
 console.log(JSON.stringify(rows));

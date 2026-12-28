@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { RefreshCw } from "lucide-react";
 import { Spinner } from "@/components/ui/Spinner";
 import { secondaryButton } from "@/components/ui/buttonStyles";
+import { apiErrorMessage, clientErrorMessage } from "@/lib/apiError";
 
 // **タイムゾーンを決め打ちする。** 指定しないと実行環境のタイムゾーンで書くので、サーバー（Vercel は UTC）と
 // ブラウザ（日本）で違う時刻の文字になり、ゲーム詳細を開くたびにハイドレーションが食い違っていた
@@ -71,10 +72,10 @@ export function RefreshGameDataButton({
         // 他のメンバーが直前に更新した場合などにここへ来る
         if (data?.refreshedAt) setLastRefreshed(data.refreshedAt);
         if (data?.nextAvailableAt) setAvailableAt(data.nextAvailableAt);
-        setMessage(data?.error ?? "しばらく待ってから試してください。");
+        setMessage(apiErrorMessage(res.status, data, "しばらく待ってから試してください。"));
         return;
       }
-      if (!res.ok) throw new Error(data?.error ?? "更新に失敗しました");
+      if (!res.ok) throw new Error(apiErrorMessage(res.status, data, "更新に失敗しました"));
 
       if (data?.refreshedAt) setLastRefreshed(data.refreshedAt);
       if (data?.nextAvailableAt) setAvailableAt(data.nextAvailableAt);
@@ -88,7 +89,7 @@ export function RefreshGameDataButton({
       );
       router.refresh();
     } catch (e) {
-      setMessage(e instanceof Error ? e.message : "更新に失敗しました");
+      setMessage(clientErrorMessage(e, "更新に失敗しました"));
     } finally {
       setPending(false);
     }

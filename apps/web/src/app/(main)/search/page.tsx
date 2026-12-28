@@ -195,7 +195,7 @@ export default function SearchPage() {
               <Link
                 key={`game-${g.id}`}
                 href={`/groups/${g.groupId}/games/${g.id}`}
-                className="overflow-hidden rounded-xl bg-steam-surface transition hover:border-steam-blue"
+                className="overflow-hidden rounded-xl bg-steam-surface transition hover:ring-1 hover:ring-steam-blue"
               >
                 <div className="relative h-24 w-full overflow-hidden bg-steam-panel">
                   {g.coverUrl ? (
@@ -227,7 +227,7 @@ export default function SearchPage() {
               <Link
                 key={`proposal-${p.id}`}
                 href={`/groups/${p.groupId}`}
-                className="overflow-hidden rounded-xl bg-steam-surface transition hover:border-steam-blue"
+                className="overflow-hidden rounded-xl bg-steam-surface transition hover:ring-1 hover:ring-steam-blue"
               >
                 <div className="relative h-24 w-full overflow-hidden bg-steam-panel">
                   {p.coverUrl ? (

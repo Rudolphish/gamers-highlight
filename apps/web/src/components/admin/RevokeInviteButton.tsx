@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Trash2 } from "lucide-react";
 import { Spinner } from "@/components/ui/Spinner";
+import { apiErrorMessage, clientErrorMessage } from "@/lib/apiError";
 
 /**
  * 管理者としての招待リンク取り消し。
@@ -36,10 +37,10 @@ export function RevokeInviteButton({
     try {
       const res = await fetch(`/api/admin/invites/${inviteId}`, { method: "DELETE" });
       const data = await res.json().catch(() => null);
-      if (!res.ok) throw new Error(data?.error ?? "取り消しに失敗しました");
+      if (!res.ok) throw new Error(apiErrorMessage(res.status, data, "取り消しに失敗しました"));
       router.refresh();
     } catch (e) {
-      setError(e instanceof Error ? e.message : "取り消しに失敗しました");
+      setError(clientErrorMessage(e, "取り消しに失敗しました"));
     } finally {
       setPending(false);
     }

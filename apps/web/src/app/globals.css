@@ -76,6 +76,20 @@ body {
 }
 
 /*
+ * 押している間の見た目（2026-12-28）。Tailwind の土台はスマホ標準のタップの光（-webkit-tap-highlight-color）を
+ * 消しているので、何も無いと押せたかどうかが画面が変わるまで分からない。ボタン・リンク・札・カードの全部に効かせたいので、
+ * 部品ごとではなくここに置く（共通のボタンはこれに加えて少し縮む。components/ui/buttonStyles.ts）。
+ * 押せない（disabled）ボタンには効かせない
+ */
+@layer base {
+  button:not(:disabled):active,
+  a[href]:active,
+  summary:active {
+    opacity: 0.7;
+  }
+}
+
+/*
  * ロゴのマーク（components/brand/BrandMark.tsx）の動き。読み込み中だけ `data-animate="true"` になる。
  * 候補 A「扇が開く」: 重ねた板（Staq）が広がって渡される（Share）。候補と選んだ経緯は docs/design/loading.md。
  * 板の回転の中心は SVG の座標（viewBox 0 0 64 64）で書く。SVG の要素の transform-origin は viewBox が基準になる

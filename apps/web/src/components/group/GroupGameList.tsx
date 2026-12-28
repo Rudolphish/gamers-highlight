@@ -11,8 +11,10 @@ import { formatPlayDuration } from "@/lib/playDuration";
 import { translateGenre } from "@/lib/steam";
 import { ActivityIcon } from "@/components/activity/ActivityIcon";
 import { GAME_STATUS_LABELS } from "@/lib/gameLabels";
-import { BUTTON_HEIGHT, ICON_BUTTON_SIZE, chipBase, chipButton, ghostIconButton, textButton } from "@/components/ui/buttonStyles";
+import { BUTTON_HEIGHT, ICON_BUTTON_SIZE, chipBase, chipButton, ghostIconButton, textButton, primaryButton } from "@/components/ui/buttonStyles";
 import { modalOverlay, modalPanel } from "@/components/ui/modalStyles";
+import { apiErrorMessage, clientErrorMessage } from "@/lib/apiError";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 
 type GameStatus = "WISHLIST" | "PLAYING" | "BACKLOG" | "COMPLETED" | "WAITING_UPDATE";
 
@@ -115,6 +117,7 @@ export function GroupGameList({
   const [results, setResults] = useState<SteamResult[]>([]);
   const [searching, setSearching] = useState(false);
   const [searched, setSearched] = useState(false);
+  const [confirming, setConfirming] = useState<{ id: string; title: string } | null>(null);
   const [updatingId, setUpdatingId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -234,12 +237,12 @@ export function GroupGameList({
       });
       if (!res.ok) {
         const data = await res.json().catch(() => null);
-        throw new Error(data?.error ?? "追加に失敗しました");
+        throw new Error(apiErrorMessage(res.status, data, "追加に失敗しました"));
       }
       router.refresh();
     } catch (e) {
       setItems(previous);
-      setError(e instanceof Error ? e.message : "追加に失敗しました");
+      setError(clientErrorMessage(e, "追加に失敗しました"));
     }
   }
 
@@ -358,7 +361,7 @@ export function GroupGameList({
             <div
               key={game.id}
               data-testid="game-card"
-              className="relative overflow-hidden rounded-xl bg-steam-surface transition hover:border-steam-blue"
+              className="relative overflow-hidden rounded-xl bg-steam-surface transition hover:ring-1 hover:ring-steam-blue"
             >
               <Link href={`/groups/${groupId}/games/${game.id}`}>
                 <div className="relative h-24 w-full overflow-hidden bg-steam-panel">
@@ -449,7 +452,7 @@ export function GroupGameList({
                   「ねらってる」と同じ段に収まらず、はみ出していた（B127）。削除は編集者だけが使う、たまの操作 */}
               {canEdit && (
                 <button
-                  onClick={() => removeGame(game.id)}
+                  onClick={() => setConfirming({ id: game.id, title: game.title })}
                   disabled={updatingId === game.id}
                   className={`${ICON_BUTTON_SIZE} absolute right-1.5 top-1.5 inline-flex items-center justify-center rounded-full bg-black/60 text-white transition hover:bg-danger disabled:opacity-50`}
                   aria-label="削除"
@@ -461,6 +464,20 @@ export function GroupGameList({
             </div>
           ))}
         </div>
+      )}
+
+      {confirming && (
+        <ConfirmDialog
+          title="ゲームをリストから外しますか？"
+          message={`「${confirming.title}」をグループのゲームリストから外します。ステータス・「ねらってる」・アルバムとの連携は元に戻せません。写真とプレイ記録は残ります。`}
+          confirmLabel="リストから外す"
+          onCancel={() => setConfirming(null)}
+          onConfirm={() => {
+            const id = confirming.id;
+            setConfirming(null);
+            removeGame(id);
+          }}
+        />
       )}
 
       {open && (
@@ -491,9 +508,9 @@ export function GroupGameList({
               <button
                 onClick={handleSearch}
                 disabled={searching || !query.trim()}
-                className="flex flex-shrink-0 items-center gap-1 rounded-sm bg-accent px-3 py-2 text-xs font-bold text-accent-ink disabled:opacity-40"
+                className={primaryButton}
               >
-                {searching ? <Spinner size={12} /> : <Search size={12} />}
+                {searching ? <Spinner size={16} /> : <Search size={16} aria-hidden="true" />}
                 検索
               </button>
             </div>
@@ -503,7 +520,7 @@ export function GroupGameList({
                 <button
                   key={r.appId}
                   onClick={() => addGame(r)}
-                  className="flex items-center gap-3 rounded-lg bg-steam-panel p-2 text-left transition hover:border-steam-blue"
+                  className="flex items-center gap-3 rounded-lg bg-steam-panel p-2 text-left transition hover:ring-1 hover:ring-inset hover:ring-steam-blue"
                 >
                   <Image
                     src={r.thumbnail}
