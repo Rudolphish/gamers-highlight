@@ -80,6 +80,22 @@ function storesearch(url) {
     });
   }
 
+  // 実物と同じく、日本限定の雀魂（2717220）は storesearch には出ず、別ゲームのDLCだけが返る。
+  // 雀魂は候補表示（searchSuggest）の側にだけある（F380）
+  if (term.includes("雀魂")) {
+    return json({
+      total: 1,
+      items: [
+        {
+          id: 3681430,
+          name: "Desktop Mate 雀魂「ちび一姫」DLC",
+          type: "app",
+          tiny_image: "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/3681430/capsule.jpg",
+        },
+      ],
+    });
+  }
+
   return json({
     total: 3,
     items: [
@@ -94,6 +110,20 @@ function storesearch(url) {
       { id: 999002, name: `${term} バンドル`, type: "bundle", tiny_image: "https://example.com/bundle.jpg" },
     ],
   });
+}
+
+// 検索窓の候補表示（HTML）。形は 2027-01-01 に実物から写した。
+// 「雀魂」以外は0件を返す（既定の検索結果を変えると、ほかのテストに影響するため）
+function searchSuggest(url) {
+  const term = new URL(url).searchParams.get("term") ?? "";
+  const row = (attrs, name) =>
+    `<a class="match ds_collapse_flag " ${attrs} href="https://store.steampowered.com/"><div class="match_name">${name}</div><div class="match_img"><img src="https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/1/capsule_sm_120.jpg?t=1"></div><div class="match_price">無料プレイ</div></a>`;
+  const body = term.includes("雀魂")
+    ? row('data-ds-appid="2717220" data-ds-itemkey="App_2717220"', "雀魂 -じゃんたま-") +
+      row('data-ds-packageid="999003" data-ds-appid="2717220,999004" data-ds-itemkey="Sub_999003"', "雀魂 パッケージ") +
+      row('data-ds-appid="3681430" data-ds-itemkey="App_3681430"', "Desktop Mate 雀魂「ちび一姫」DLC")
+    : "";
+  return new Response(body, { status: 200, headers: { "content-type": "text/html; charset=UTF-8" } });
 }
 
 function appreviews() {
@@ -318,6 +348,7 @@ globalThis.fetch = async function stubbedFetch(input, init) {
     if (host === "store.steampowered.com") {
       if (url.includes("/api/appdetails")) return appdetails(url);
       if (url.includes("/api/storesearch")) return storesearch(url);
+      if (url.includes("/search/suggest")) return searchSuggest(url);
       if (url.includes("/appreviews/")) return appreviews();
     }
     if (host === "api.steampowered.com") return steamNews(url);

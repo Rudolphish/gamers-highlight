@@ -913,5 +913,48 @@ const check = (id: string, item: string, ok: boolean, detail: unknown = "") =>
   check("F369", "操作に失敗したときの文は、API の日本語の理由はそのまま、英語や検査の中身は出さずに、権限・ログイン切れ・圏外で次の一手が分かる文にする", wrong.length === 0, wrong);
 }
 
+// ── ゲームの検索は2つの検索元を合わせる（2027-01-01。lib/steam.ts） ──
+// 片方だけが落ちた状態は、ホスト単位で落とす fetch-stub では作れない（どちらも store.steampowered.com）ので、ここで見る
+{
+  const { mergeSteamResults, parseSteamSuggest, searchSteamGames } = await import("../../apps/web/src/lib/steam");
+  const g = (appId: number) => ({ appId, name: `g${appId}`, thumbnail: "https://example.com/t.jpg" });
+  const ids = (list: { appId: number }[]) => list.map((r) => r.appId).join(",");
+  const merged = {
+    // storesearch の先頭は、候補表示の並びが違っても変わらない
+    keepsOrder: ids(mergeSteamResults([1, 2, 3].map(g), [3, 1].map(g))),
+    // 候補表示にしか無いものは、候補表示で次に並ぶものの直前に入る
+    inserts: ids(mergeSteamResults([1, 2].map(g), [8, 9, 1, 7, 2, 6].map(g))),
+    onlySuggest: ids(mergeSteamResults([], [5, 4].map(g))),
+  };
+  check("F381", "検索の2つの結果を合わせるとき、元の検索の並びは変えず、候補表示にしか無いゲームだけを差し込む", merged.keepsOrder === "1,2,3" && merged.inserts === "8,9,1,7,2,6" && merged.onlySuggest === "5,4", merged);
+
+  const row = (key: string, name: string) =>
+    `<a class="match" data-ds-appid="1,2" data-ds-itemkey="${key}" href="#"><div class="match_name">${name}</div><div class="match_img"><img src="https://example.com/a.jpg?a=1&amp;b=2"></div></a>`;
+  const parsed = parseSteamSuggest(row("App_10", "Tom &amp; Jerry&#039;s &quot;X&quot;") + row("Sub_20", "パッケージ") + row("Bundle_30", "バンドル"));
+  check("F382", "候補表示の HTML からゲームだけを取り出し（パッケージ・バンドルは除く）、名前の記号を元に戻す", JSON.stringify(parsed) === JSON.stringify([{ appId: 10, name: `Tom & Jerry's "X"`, thumbnail: "https://example.com/a.jpg?a=1&b=2" }]), parsed);
+
+  const realFetch = globalThis.fetch;
+  const realError = console.error;
+  const run = async (storeOk: boolean, suggestOk: boolean) => {
+    globalThis.fetch = (async (input: string) => {
+      const isStore = String(input).includes("/api/storesearch");
+      if (isStore ? !storeOk : !suggestOk) throw new TypeError("fetch failed");
+      return isStore
+        ? new Response(JSON.stringify({ items: [{ id: 1, name: "a", type: "app", tiny_image: "https://example.com/a.jpg" }] }))
+        : new Response(row("App_10", "b"));
+    }) as typeof fetch;
+    return searchSteamGames("x").then(ids, () => "例外");
+  };
+  let got: string[] = [];
+  try {
+    console.error = () => {};
+    got = [await run(true, true), await run(true, false), await run(false, true), await run(false, false)];
+  } finally {
+    globalThis.fetch = realFetch;
+    console.error = realError;
+  }
+  check("F383", "ゲームの検索は、2つの検索元の片方が落ちてももう片方の結果を返し、両方落ちたときだけ失敗になる", JSON.stringify(got) === JSON.stringify(["1,10", "1", "10", "例外"]), got);
+}
+
 await db.$disconnect();
 console.log(JSON.stringify(rows));

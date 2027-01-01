@@ -24,6 +24,15 @@ export type PatchNote = {
 
 export const PATCH_NOTES: PatchNote[] = [
   {
+    version: "2.11.2",
+    date: "2027-01-01",
+    added: [],
+    changed: [],
+    fixed: [
+      "「雀魂 -じゃんたま-」のように日本だけで配信されているゲームが、ゲームの検索に出てこなかったのを直しました。",
+    ],
+  },
+  {
     version: "2.11.1",
     date: "2026-12-28",
     added: [],

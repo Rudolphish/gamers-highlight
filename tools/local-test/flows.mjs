@@ -454,6 +454,15 @@ const album = await db.album.findFirst({ where: { title: "エルデンリング"
     JSON.stringify(items).slice(0, 200)
   );
 
+  // 日本限定のゲームは storesearch に出ないので、候補表示の検索で補っている（2027-01-01）
+  const jpOnly = await api(`/api/steam/search?q=${encodeURIComponent("雀魂")}`, { cookie: adminCookie });
+  const jpIds = (jpOnly.json?.results ?? []).map((r) => r.appId);
+  check(
+    "F380 日本限定のゲーム（雀魂）が検索の先頭に出て、両方の検索にあるものは重ならず、パッケージは混ざらない",
+    jpOnly.status === 200 && JSON.stringify(jpIds) === "[2717220,3681430]",
+    jpOnly.text
+  );
+
   const usageBefore = await db.apiUsage.findFirst({ where: { service: "youtube" } });
   const add = await api(`/api/groups/${group.id}/games`, {
     method: "POST",

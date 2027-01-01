@@ -33,8 +33,93 @@ export type SteamSearchResult = {
   thumbnail: string;
 };
 
-/** ゲーム名でSteamストアを検索する（Steamストアの検索窓と同じ公開API） */
+/**
+ * ゲーム名でSteamストアを検索する。**2つの検索を合わせている。**
+ *
+ * - storesearch: 件数が多い主な検索元。ただし `cc=jp` を付けても効くのは価格の通貨だけで、
+ *   どの国のゲームを出すかは接続元で決まる。本番は日本扱いになっておらず、日本限定のゲーム（雀魂）が
+ *   出なかった（2027-01-01）
+ * - search/suggest: ストアの検索窓の候補表示。`cc` に従うので日本限定のゲームも出るが、多くて5件で、
+ *   返るのは HTML。**storesearch に無いものを補うためだけに使う**
+ *
+ * 片方が落ちても、もう片方の結果を返す。どちらも非公式のエンドポイント。
+ */
 export async function searchSteamGames(query: string): Promise<SteamSearchResult[]> {
+  const [store, suggest] = await Promise.allSettled([searchSteamStore(query), searchSteamSuggest(query)]);
+
+  if (suggest.status === "rejected") {
+    console.error("[steam] 候補表示の検索に失敗（日本限定のゲームが出ないことがある）", suggest.reason);
+  }
+  const suggested = suggest.status === "fulfilled" ? suggest.value : [];
+  if (store.status === "rejected") {
+    if (suggested.length === 0) throw store.reason;
+    console.error("[steam] storesearch に失敗（候補表示の結果だけを返す）", store.reason);
+    return suggested;
+  }
+  return mergeSteamResults(store.value, suggested);
+}
+
+/**
+ * storesearch の結果に、候補表示にしか無いゲームを差し込む。
+ *
+ * **storesearch 同士の並びは変えない。** Botの自由入力（`resolveByNameAndCreate`）は先頭の1件をそのまま
+ * 採用するので、候補表示の並びを優先すると「We Were Here」が「We Were Here Tomorrow」に変わる（実測）。
+ * 差し込む位置は、候補表示でそのゲームの次に並んでいるもの（両方にあるもの）の直前。無ければ末尾。
+ */
+export function mergeSteamResults(
+  store: SteamSearchResult[],
+  suggested: SteamSearchResult[]
+): SteamSearchResult[] {
+  const merged = [...store];
+  // 後ろから見ていくと、差し込み済みのものも「次に並んでいるもの」として使える
+  for (let i = suggested.length - 1; i >= 0; i--) {
+    const game = suggested[i]!;
+    if (merged.some((m) => m.appId === game.appId)) continue;
+    const following = new Set(suggested.slice(i + 1).map((s) => s.appId));
+    const at = merged.findIndex((m) => following.has(m.appId));
+    merged.splice(at === -1 ? merged.length : at, 0, game);
+  }
+  return merged;
+}
+
+/** 候補表示（検索窓に打つと出る一覧）で検索する。`cc` に従うので、日本限定のゲームも返る */
+async function searchSteamSuggest(query: string): Promise<SteamSearchResult[]> {
+  const url = `https://store.steampowered.com/search/suggest?term=${encodeURIComponent(query)}&f=games&cc=JP&l=japanese&realm=1`;
+  // 補助の検索なので、遅いときに検索全体を待たせない
+  const res = await fetch(url, { ...NO_STORE, signal: AbortSignal.timeout(5000) });
+  if (!res.ok) throw new Error(`search/suggest ${res.status}`);
+  return parseSteamSuggest(await res.text());
+}
+
+/**
+ * 候補表示の HTML から、ゲームだけを取り出す。
+ *
+ * パッケージは `data-ds-itemkey="Sub_…"` で返り、**`data-ds-appid` に中身の app ID がカンマ区切りで入る**。
+ * `data-ds-appid` を読むとパッケージをゲームと取り違えるので、`App_` の付いた itemkey だけを見る。
+ */
+export function parseSteamSuggest(html: string): SteamSearchResult[] {
+  const results: SteamSearchResult[] = [];
+  for (const row of html.split(/<a\s/).slice(1)) {
+    const appId = Number(row.match(/data-ds-itemkey="App_(\d+)"/)?.[1]);
+    const name = decodeHtmlEntities(row.match(/class="match_name"[^>]*>([^<]*)</)?.[1] ?? "").trim();
+    const thumbnail = decodeHtmlEntities(row.match(/<img[^>]*\ssrc="(https:\/\/[^"]+)"/)?.[1] ?? "");
+    if (!appId || !name || !thumbnail) continue;
+    results.push({ appId, name, thumbnail });
+  }
+  return results;
+}
+
+function decodeHtmlEntities(text: string): string {
+  return text
+    .replace(/&#(\d+);/g, (_, code) => String.fromCodePoint(Number(code)))
+    .replace(/&quot;/g, '"')
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    // 最後に戻す（先に戻すと "&amp;lt;" が "<" になる）
+    .replace(/&amp;/g, "&");
+}
+
+async function searchSteamStore(query: string): Promise<SteamSearchResult[]> {
   const url = `https://store.steampowered.com/api/storesearch/?term=${encodeURIComponent(query)}&l=japanese&cc=jp`;
   const res = await fetch(url, NO_STORE);
   if (!res.ok) return [];
